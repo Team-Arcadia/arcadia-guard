@@ -223,9 +223,20 @@ public final class HandlerRegistry {
 
     @SuppressWarnings({ "rawtypes", "unchecked" })
     private void registerDynamic(DynamicEventHandler handler) {
-        Object eventClass = ReflectionHelper.invokeStatic("java.lang.Class", "forName",
-            new Class<?>[] { String.class }, handler.eventClassName()).orElse(null);
-        if (!(eventClass instanceof Class<?> clazz)) return;
+        String modId = handler.modId();
+        // Mod absent : on saute sans bruit.
+        if (modId != null && !net.neoforged.fml.ModList.get().isLoaded(modId)) return;
+        String className = handler.eventClassName();
+        Object eventClass = className == null ? null : ReflectionHelper.invokeStatic("java.lang.Class", "forName",
+            new Class<?>[] { String.class }, className).orElse(null);
+        if (!(eventClass instanceof Class<?> clazz)) {
+            // Mod charge mais classe d'event introuvable : API du mod changee, protection inactive.
+            if (modId != null) {
+                ArcadiaGuard.LOGGER.warn("[ArcadiaGuard] {} loaded but event class {} not found: handler {} disabled (flag protection inactive)",
+                    modId, className, handler.getClass().getSimpleName());
+            }
+            return;
+        }
         // H11: guard against non-Event classes being passed to addListener
         if (!net.neoforged.bus.api.Event.class.isAssignableFrom(clazz)) {
             ArcadiaGuard.LOGGER.warn("[ArcadiaGuard] Skipping handler {}: {} is not an Event subclass",
@@ -238,6 +249,8 @@ public final class HandlerRegistry {
     public interface DynamicEventHandler {
         String eventClassName();
         void handle(Event event);
+        /** Mod id owning the event; null = no ModList guard (and no missing-class warning). */
+        default String modId() { return null; }
     }
 
     public interface RightClickItemHandler { void handle(PlayerInteractEvent.RightClickItem event); }

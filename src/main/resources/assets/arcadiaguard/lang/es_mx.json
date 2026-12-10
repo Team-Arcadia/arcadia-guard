@@ -3,8 +3,6 @@
   "item.arcadiaguard.zone_editor": "Editor de zonas",
   "item.arcadiaguard.zone_viewer": "Visor de zonas",
 
-  "arcadiaguard.wand.mode.edit": "Editor de zonas — Modo edición",
-  "arcadiaguard.wand.mode.view": "Editor de zonas — Modo visualización",
   "arcadiaguard.wand.pos_set": "Pos%1$s establecida: %2$s, %3$s, %4$s",
   "arcadiaguard.wand.selection": "Selección: %1$s×%2$s×%3$s bloques (%4$s en total)",
 
@@ -71,7 +69,6 @@
   "arcadiaguard.gui.zone_detail.player_hint": "Nombre del jugador",
   "arcadiaguard.gui.zone_detail.parent_hint": "Nombre de la zona padre (vacío = eliminar)",
   "arcadiaguard.gui.zone_detail.flag_search_hint": "Buscar una regla…",
-  "arcadiaguard.gui.zone_create.title": "Crear una zona",
   "arcadiaguard.gui.zone_create.name_hint": "Nombre de la zona",
   "arcadiaguard.gui.zone_create.name_example": "Ej.: Fortaleza del Norte…",
   "arcadiaguard.gui.zone_logs.title": "Registros — %1$s",
@@ -97,8 +94,6 @@
   "arcadiaguard.gui.zonecreate.undefined": "Sin definir",
   "arcadiaguard.gui.zonecreate.wand_hint": "Clic izquierdo con la varita",
   "arcadiaguard.gui.zonecreate.error.empty": "El nombre no puede estar vacío.",
-  "arcadiaguard.gui.zonecreate.error.invalid": "Nombre inválido (minúsculas, números, - o _).",
-  "arcadiaguard.gui.zonecreate.error.toolong": "Nombre demasiado largo (máx. 64 caracteres).",
 
   "arcadiaguard.gui.zonelogs.header": "Registros de auditoría — %1$s",
   "arcadiaguard.gui.zonelogs.filter": "Filtrar",
@@ -225,7 +220,6 @@
   "arcadiaguard.gui.zonedetail.confirm_player": "✓ Confirmar",
   "arcadiaguard.gui.zonedetail.set_parent": "⛓ Padre",
   "arcadiaguard.gui.zonedetail.confirm_parent": "✓ Definir padre",
-  "arcadiaguard.gui.zonedetail.delete": "✕ Eliminar",
 
   "arcadiaguard.gui.zonelogs.col_timestamp": "FECHA Y HORA",
   "arcadiaguard.gui.zonelogs.col_player": "JUGADOR",
@@ -247,14 +241,12 @@
   "arcadiaguard.gui.action.zone_name_invalid": "Nombre de zona inválido — usa letras, números, espacios o _- (máx. 64).",
   "arcadiaguard.gui.action.zone_name_normalized": "Nombre normalizado: «%1$s» → «%2$s».",
   "arcadiaguard.command.zone.name_normalized": "Nombre normalizado: «%1$s» → «%2$s».",
-  "arcadiaguard.gui.action.bounds_updated": "Límites de %1$s actualizados.",
   "arcadiaguard.gui.action.zone_not_found": "Zona no encontrada: %1$s",
   "arcadiaguard.gui.action.zone_created": "Zona %1$s creada.",
   "arcadiaguard.gui.action.zone_exists": "Ya existe una zona con ese nombre.",
   "arcadiaguard.gui.action.zone_deleted": "Zona %1$s eliminada.",
   "arcadiaguard.gui.action.invalid_value": "Valor inválido para %1$s",
   "arcadiaguard.gui.action.player_not_found": "Jugador no encontrado: %1$s",
-  "arcadiaguard.gui.action.op_failed": "La operación falló.",
   "arcadiaguard.gui.action.teleported": "Teletransporte a %1$s realizado",
 
   "arcadiaguard.command.gui_opened": "Interfaz abierta.",
@@ -337,7 +329,6 @@
   "arcadiaguard.gui.zonedetail.inherits_from": "Hereda de %1$s",
   "arcadiaguard.gui.zonedetail.no_parent_flags": "Sin zona padre — reglas independientes",
   "arcadiaguard.gui.action.zone_too_large": "Zona demasiado grande (máx. 10 millones de bloques de superficie).",
-  "arcadiaguard.gui.action.parent_not_found": "Zona padre no encontrada: %1$s",
   "arcadiaguard.gui.action.parent_self": "Una zona no puede ser su propia zona padre.",
   "arcadiaguard.gui.action.parent_cycle": "Establecer %1$s como zona padre crearía un ciclo.",
   "arcadiaguard.gui.debug_mode.enabled": "[ArcadiaGuard] Modo de depuración ACTIVADO — la protección se aplica incluso a los OP.",

@@ -124,6 +124,7 @@ public final class SelfTestCommand {
             // FR05/FR24 : Zones enfant et heritage de flags
             ExceptionZoneScenarios.CHILD_OVERRIDES_PARENT_FLAG,
             ExceptionZoneScenarios.PARENT_FLAG_INHERITED_WHEN_CHILD_UNSET,
+            ExceptionZoneScenarios.CHILD_MEMBER_FREE_IN_CHILD_ONLY,
             // FR17 : Copie de zone + FR05 : parent via commande + FR26 : migration YAWP
             com.arcadia.arcadiaguard.selftest.scenarios.CommandScenarios.CMD_ZONE_COPY,
             com.arcadia.arcadiaguard.selftest.scenarios.CommandScenarios.CMD_ZONE_PARENT,

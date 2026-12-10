@@ -109,19 +109,4 @@ public final class ArcadiaGuardAPI {
     public Optional<IZone> getZone(Level level, String name) {
         return zoneManager.get(level, name);
     }
-
-    /**
-     * Internal — kept for backward compatibility during setup.
-     * Not intended for use by third-party mods.
-     *
-     * @param flagRegistry the flag registry to assign
-     */
-    /**
-     * @deprecated Configure flags via {@link #registerFlag(Flag)} instead.
-     *             This method will be removed in a future version.
-     */
-    @Deprecated
-    public void setFlagRegistry(FlagRegistry flagRegistry) {
-        this.flagRegistry = flagRegistry;
-    }
 }

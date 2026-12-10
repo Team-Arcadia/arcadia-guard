@@ -152,4 +152,14 @@ class ReflectionHelperTest {
                 new Class<?>[0]).isEmpty());
         }
     }
+
+    @Test
+    void failedCallIsWarnedOncePerMember() {
+        Dummy d = new Dummy();
+        // Mauvais types d'arguments -> IllegalArgumentException, avalee mais signalee.
+        assertTrue(ReflectionHelper.invoke(d, "add", new Class<?>[] { int.class, int.class }, "a", "b").isEmpty());
+        assertTrue(ReflectionHelper.hasWarned(Dummy.class.getName(), "add"));
+        assertFalse(ReflectionHelper.hasWarned(Dummy.class.getName(), "sayHi"));
+        assertTrue(ReflectionHelper.invoke(d, "add", new Class<?>[] { int.class, int.class }, "a", "b").isEmpty());
+    }
 }

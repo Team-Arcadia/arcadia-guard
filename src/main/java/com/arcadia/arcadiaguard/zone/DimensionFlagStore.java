@@ -4,18 +4,22 @@ import com.arcadia.arcadiaguard.helper.FlagMixinHelper;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
-/** Stores per-dimension flag overrides (global fallback after zone parent chain). */
+/**
+ * Stores per-dimension flag overrides (global fallback after zone parent chain).
+ * Maps concurrentes : lues hors thread serveur (mixins, worldgen).
+ */
 public final class DimensionFlagStore {
 
-    private final Map<String, Map<String, Object>> store = new LinkedHashMap<>();
+    private final Map<String, Map<String, Object>> store = new ConcurrentHashMap<>();
 
     public Map<String, Object> flags(String dimKey) {
         return store.getOrDefault(dimKey, Map.of());
     }
 
     public void setFlag(String dimKey, String flagId, Object value) {
-        store.computeIfAbsent(dimKey, k -> new LinkedHashMap<>()).put(flagId, value);
+        store.computeIfAbsent(dimKey, k -> new ConcurrentHashMap<>()).put(flagId, value);
         FlagMixinHelper.invalidateFlagCache(dimKey);
     }
 
@@ -44,8 +48,9 @@ public final class DimensionFlagStore {
         FlagMixinHelper.invalidateAll();
     }
 
-    public void putAll(Map<String, Map<String, Object>> data) {
-        store.putAll(data);
-        FlagMixinHelper.invalidateAll();
+    /** Remplace tout le contenu sans passer par un état vide (chaque dim est remplacée d'un coup). */
+    public void replaceAll(Map<String, Map<String, Object>> data) {
+        for (var e : data.entrySet()) store.put(e.getKey(), new ConcurrentHashMap<>(e.getValue()));
+        store.keySet().removeIf(k -> !data.containsKey(k));
     }
 }

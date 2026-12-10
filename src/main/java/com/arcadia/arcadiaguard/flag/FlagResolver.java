@@ -67,11 +67,8 @@ public final class FlagResolver {
 
         Object value = zone.flagValues().get(flag.id());
         if (value != null) {
-            try { return Optional.of((T) value); }
-            catch (ClassCastException e) {
-                ArcadiaGuard.LOGGER.error("[ArcadiaGuard] Type mismatch for flag '{}' on zone '{}' — stored type incompatible with flag's expected type. Zone config may be corrupt.",
-                    flag.id(), zone.name());
-            }
+            Optional<T> typed = FlagValues.coerce(flag, value, "zone '" + zone.name() + "'");
+            if (typed.isPresent()) return typed;
         }
 
         if (zone.parent() != null) {
@@ -91,11 +88,8 @@ public final class FlagResolver {
             if (dimFlags != null) {
                 Object dimVal = dimFlags.get(flag.id());
                 if (dimVal != null) {
-                    try { return Optional.of((T) dimVal); }
-                    catch (ClassCastException e) {
-                        ArcadiaGuard.LOGGER.error("[ArcadiaGuard] Type mismatch for dim flag '{}' in '{}' — stored type incompatible with flag's expected type.",
-                            flag.id(), zone.dimension());
-                    }
+                    Optional<T> typed = FlagValues.coerce(flag, dimVal, "dimension '" + zone.dimension() + "'");
+                    if (typed.isPresent()) return typed;
                 }
             }
         }

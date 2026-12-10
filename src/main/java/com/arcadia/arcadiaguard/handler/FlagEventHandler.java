@@ -175,7 +175,18 @@ public final class FlagEventHandler {
                 || block instanceof net.minecraft.world.level.block.SmithingTableBlock
                 || block instanceof net.minecraft.world.level.block.GrindstoneBlock
                 || block instanceof net.minecraft.world.level.block.StonecutterBlock
-                || block instanceof net.minecraft.world.level.block.CartographyTableBlock;
+                || block instanceof net.minecraft.world.level.block.CartographyTableBlock
+                || block instanceof net.minecraft.world.level.block.DoorBlock
+                || block instanceof net.minecraft.world.level.block.TrapDoorBlock
+                || block instanceof net.minecraft.world.level.block.FenceGateBlock
+                || block instanceof net.minecraft.world.level.block.ButtonBlock
+                || block instanceof net.minecraft.world.level.block.LeverBlock
+                || block instanceof net.minecraft.world.level.block.DiodeBlock
+                || block instanceof net.minecraft.world.level.block.DaylightDetectorBlock
+                || block instanceof net.minecraft.world.level.block.ChestBlock
+                || block instanceof net.minecraft.world.level.block.EnderChestBlock
+                || block instanceof net.minecraft.world.level.block.CraftingTableBlock
+                || be != null;
         if ((!holdingBlockItem || isInteractiveBlock)
                 && deny(player, pos, BuiltinFlags.BLOCK_INTERACT, "block_interact")) {
             event.setCanceled(true);
@@ -266,8 +277,11 @@ public final class FlagEventHandler {
         BooleanFlag flag = null;
         String action = "attack";
 
-        if (target instanceof Animal) { flag = BuiltinFlags.ATTACK_ANIMALS; action = "attack_animal"; }
-        else if (target instanceof Monster) { flag = BuiltinFlags.ATTACK_MONSTERS; action = "attack_monster"; }
+        // Meme classement que EntityEventHandler : MobCategory puis repli Enemy/Animal.
+        BooleanFlag cat = (target instanceof net.minecraft.world.entity.LivingEntity)
+            ? EntityEventHandler.categoryFlagFor(target) : null;
+        if (cat == BuiltinFlags.ANIMAL_SPAWN) { flag = BuiltinFlags.ATTACK_ANIMALS; action = "attack_animal"; }
+        else if (cat == BuiltinFlags.MONSTER_SPAWN) { flag = BuiltinFlags.ATTACK_MONSTERS; action = "attack_monster"; }
         else if (target instanceof ItemFrame) {
             flag = BuiltinFlags.BLOCK_BREAK; action = "block_break";
         }
@@ -284,15 +298,24 @@ public final class FlagEventHandler {
         if (!(event.getPlayer() instanceof ServerPlayer player)) return;
         if (guard.shouldBypass(player)) return;
         if (deny(player, player.blockPosition(), BuiltinFlags.ITEM_DROP, "item_drop")) {
-            event.setCanceled(true);
-            // Remettre l'item dans l'inventaire
-            player.getInventory().add(event.getEntity().getItem());
+            // Remettre l'item dans l'inventaire ; si plein (reste partiel), ne pas annuler :
+            // l'item tombe avec le reste, aucune perte.
+            net.minecraft.world.item.ItemStack tossed = event.getEntity().getItem();
+            player.getInventory().add(tossed);
+            if (tossed.isEmpty()) {
+                event.setCanceled(true);
+            } else {
+                event.getEntity().setItem(tossed);
+            }
+            player.inventoryMenu.broadcastChanges();
         }
     }
 
     public void onItemPickup(ItemEntityPickupEvent.Pre event) {
         if (!(event.getPlayer() instanceof ServerPlayer player)) return;
         if (guard.shouldBypass(player)) return;
+        var pickupZone = guard.zoneManager().findZoneContaining(player.level(), player.blockPosition());
+        if (pickupZone.isPresent() && guard.isZoneMember(player, (ProtectedZone) pickupZone.get())) return;
         if (guard.isZoneDenying(player.level(), player.blockPosition(), BuiltinFlags.ITEM_PICKUP)) {
             event.setCanPickup(net.neoforged.neoforge.common.util.TriState.FALSE);
         }

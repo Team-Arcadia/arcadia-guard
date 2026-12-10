@@ -99,11 +99,7 @@ public final class DimFlagCommands {
     }
 
     private static void saveDimFlags() {
-        try {
-            DimFlagSerializer.write(ArcadiaGuard.dimFlagStore(),
-                com.arcadia.arcadiaguard.ArcadiaGuardPaths.dimFlagsFile());
-        } catch (IOException e) {
-            ArcadiaGuard.LOGGER.error("[ArcadiaGuard] Erreur sauvegarde dim flags", e);
-        }
+        DimFlagSerializer.saveAsync(ArcadiaGuard.dimFlagStore(),
+            com.arcadia.arcadiaguard.ArcadiaGuardPaths.dimFlagsFile());
     }
 }

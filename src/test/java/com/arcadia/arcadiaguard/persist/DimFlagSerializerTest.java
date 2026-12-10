@@ -114,4 +114,16 @@ class DimFlagSerializerTest {
                      java.nio.file.Files.readString(fileB),
             "writeSnapshot doit produire le même JSON que write");
     }
+
+    @Test
+    void read_numericBoolean_typedByRegistry(@TempDir Path tempDir) throws IOException {
+        Path file = tempDir.resolve("dim.json");
+        java.nio.file.Files.writeString(file, "{\"minecraft:overworld\":{\"pvp\":0,\"limit\":3}}");
+        var pvp = new com.arcadia.arcadiaguard.api.flag.BooleanFlag("pvp", true);
+        DimensionFlagStore store = new DimensionFlagStore();
+        DimFlagSerializer.read(store, file, id -> "pvp".equals(id)
+            ? java.util.Optional.of(pvp) : java.util.Optional.empty());
+        assertEquals(Boolean.FALSE, store.flags("minecraft:overworld").get("pvp"));
+        assertEquals(3, store.flags("minecraft:overworld").get("limit"));
+    }
 }

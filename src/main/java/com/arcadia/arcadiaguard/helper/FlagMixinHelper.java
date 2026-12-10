@@ -99,18 +99,28 @@ public final class FlagMixinHelper {
         return false;
     }
 
+    private static final java.util.Set<String> WARNED_ERRORS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** WARN limite : une seule fois par (contexte, type d'exception). */
+    private static void warnOnce(String context, Throwable t) {
+        if (WARNED_ERRORS.add(context + "|" + t.getClass().getName())) {
+            ArcadiaGuard.LOGGER.warn("[ArcadiaGuard] {} failed ({}), using fallback; further errors of this type are silenced.", context, t.toString(), t);
+        }
+    }
+
     private static boolean computeMayDeny(Level level, BooleanFlag flag, GuardService guard, String dim) {
         Object dimValue = ArcadiaGuard.dimFlagStore().flags(dim).get(flag.id());
-        if (Boolean.FALSE.equals(dimValue)) return true;
+        if (Boolean.FALSE.equals(com.arcadia.arcadiaguard.flag.FlagValues.convert(flag, dimValue).orElse(null))) return true;
 
         try {
             for (var zoneView : guard.zoneManager().zones(level)) {
                 if (!(zoneView instanceof ProtectedZone zone)) continue;
                 if (!zone.enabled()) continue;
                 Object zoneValue = zone.flagValues().get(flag.id());
-                if (Boolean.FALSE.equals(zoneValue)) return true;
+                if (Boolean.FALSE.equals(com.arcadia.arcadiaguard.flag.FlagValues.convert(flag, zoneValue).orElse(null))) return true;
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            warnOnce("computeMayDeny", t);
             return true;
         }
         return false;
@@ -124,6 +134,7 @@ public final class FlagMixinHelper {
         try {
             return guard.isZoneDenying(level, pos, flag);
         } catch (Throwable t) {
+            warnOnce("isDenied", t);
             return false;
         }
     }

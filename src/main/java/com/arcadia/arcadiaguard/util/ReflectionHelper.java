@@ -73,7 +73,21 @@ public final class ReflectionHelper {
     private static final ConcurrentHashMap<String, Class<?>> CLASS_CACHE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Field> FIELD_CACHE = new ConcurrentHashMap<>();
 
+    /** (classe#membre) deja signales, pour ne logger chaque echec qu'une fois. */
+    private static final java.util.Set<String> WARNED = ConcurrentHashMap.newKeySet();
+
     private ReflectionHelper() {}
+
+    /** WARN une seule fois par (classe, membre) : acces refuse, mauvais arguments, etc. */
+    static void warnOnce(String owner, String member, Exception e) {
+        if (WARNED.add(owner + "#" + member)) {
+            LOG.warn("[ArcadiaGuard] Reflection call {}.{} failed ({}: {}); compat feature may be inactive",
+                owner, member, e.getClass().getSimpleName(), e.getMessage());
+        }
+    }
+
+    /** Pour les tests. */
+    static boolean hasWarned(String owner, String member) { return WARNED.contains(owner + "#" + member); }
 
     // ── Public API ──────────────────────────────────────────────────────────────
 
@@ -87,6 +101,7 @@ public final class ReflectionHelper {
             LOG.debug("ReflectionHelper.invoke({}, {}) threw", target.getClass().getSimpleName(), methodName, e.getCause());
             return Optional.empty();
         } catch (Exception e) {
+            warnOnce(target.getClass().getName(), methodName, e);
             return Optional.empty();
         }
     }
@@ -102,6 +117,7 @@ public final class ReflectionHelper {
             LOG.debug("ReflectionHelper.invokeStatic({}.{}) threw", className, methodName, e.getCause());
             return Optional.empty();
         } catch (Exception e) {
+            warnOnce(className, methodName, e);
             return Optional.empty();
         }
     }
@@ -118,6 +134,7 @@ public final class ReflectionHelper {
             LOG.debug("ReflectionHelper.invokeCachedMethod({}) threw", m.getName(), e.getCause());
             return Optional.empty();
         } catch (Exception e) {
+            warnOnce(m.getDeclaringClass().getName(), m.getName(), e);
             return Optional.empty();
         }
     }
@@ -129,6 +146,7 @@ public final class ReflectionHelper {
             if (field == null) return Optional.empty();
             return Optional.ofNullable(field.get(target));
         } catch (Exception e) {
+            warnOnce(target.getClass().getName(), fieldName, e);
             return Optional.empty();
         }
     }
@@ -142,6 +160,7 @@ public final class ReflectionHelper {
             if (field == null) return Optional.empty();
             return Optional.ofNullable(field.get(null));
         } catch (Exception e) {
+            warnOnce(className, fieldName, e);
             return Optional.empty();
         }
     }

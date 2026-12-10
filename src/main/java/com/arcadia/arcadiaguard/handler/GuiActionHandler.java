@@ -614,8 +614,9 @@ public final class GuiActionHandler {
             if ("chunkload".equals(flag.id())) continue;
             String mod = flag.requiredMod();
             if (!mod.isEmpty() && !ModList.get().isLoaded(mod)) continue;
-            Object raw = dimFlagValues.get(flag.id());
-            boolean configured = raw != null;
+            Object stored = dimFlagValues.get(flag.id());
+            boolean configured = stored != null;
+            Object raw = com.arcadia.arcadiaguard.flag.FlagValues.convert(flag, stored).orElse(null);
             byte type;
             boolean boolVal = false;
             String strVal;
@@ -650,12 +651,7 @@ public final class GuiActionHandler {
     private static void saveDimFlags() {
         // Snapshot du store sur le thread tick puis écriture déléguée à AsyncZoneWriter
         // pour ne pas bloquer le serveur sur le fsync (S-H22).
-        var snapshot = ArcadiaGuard.dimFlagStore().snapshot();
-        var path = ArcadiaGuardPaths.dimFlagsFile();
-        ArcadiaGuard.asyncZoneWriter().schedule("dim-flags", () -> {
-            try { DimFlagSerializer.writeSnapshot(snapshot, path); }
-            catch (IOException e) { ArcadiaGuard.LOGGER.error("[ArcadiaGuard] Failed to save dimension flags", e); }
-        });
+        DimFlagSerializer.saveAsync(ArcadiaGuard.dimFlagStore(), ArcadiaGuardPaths.dimFlagsFile());
     }
 
     private static Object parseFlagValue(String flagId, String raw) {

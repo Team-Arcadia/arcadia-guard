@@ -187,11 +187,4 @@ public final class SpellRegistryHelper {
         return suggestionsFor(flagId);
     }
 
-    /** Invalide le cache (a appeler apres un reload de mods — rarement utile). */
-    public static void invalidate() {
-        ARS_CACHE = null;
-        IRONS_CACHE = null;
-        MOB_CACHE = null;
-        CLIENT_COMMAND_CACHE = null;
-    }
 }

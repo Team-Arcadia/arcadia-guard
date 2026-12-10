@@ -226,22 +226,29 @@ public final class ZoneSerializer {
         return json.get(key).getAsString();
     }
 
-    private static void parseFlagValue(Flag<?> flag, JsonElement element, Map<String, Object> out) {
+    static void parseFlagValue(Flag<?> flag, JsonElement element, Map<String, Object> out) {
         try {
-            if (flag instanceof BooleanFlag) {
-                out.put(flag.id(), element.getAsBoolean());
-            } else if (flag instanceof IntFlag) {
-                out.put(flag.id(), element.getAsInt());
-            } else if (flag instanceof StringFlag sf) {
-                String value = element.getAsString();
-                if (value.length() > sf.maxLength()) value = value.substring(0, sf.maxLength());
-                if (!sf.allowedValues().isEmpty() && !sf.allowedValues().contains(value)) return;
-                out.put(flag.id(), value);
-            } else if (flag instanceof ListFlag && element.isJsonArray()) {
-                List<String> list = new ArrayList<>();
-                for (var el : element.getAsJsonArray()) list.add(el.getAsString());
-                out.put(flag.id(), list);
-            }
+            Object raw;
+            if (element == null || element.isJsonNull()) return;
+            if (element.isJsonArray()) {
+                List<Object> list = new ArrayList<>();
+                for (var el : element.getAsJsonArray()) {
+                    list.add(el.isJsonPrimitive() && el.getAsJsonPrimitive().isString() ? el.getAsString() : el.toString());
+                }
+                raw = list;
+            } else if (element.isJsonPrimitive()) {
+                var prim = element.getAsJsonPrimitive();
+                raw = prim.isBoolean() ? (Object) prim.getAsBoolean()
+                    : prim.isNumber() ? (Object) prim.getAsNumber()
+                    : prim.getAsString();
+                // "1"/"0" écrits en texte pour un booléen.
+                if (flag instanceof BooleanFlag && raw instanceof String str) {
+                    if ("1".equals(str.trim())) raw = Boolean.TRUE;
+                    else if ("0".equals(str.trim())) raw = Boolean.FALSE;
+                }
+            } else return;
+            com.arcadia.arcadiaguard.flag.FlagValues.coerce(flag, raw, "zone file")
+                .ifPresent(v -> out.put(flag.id(), v));
         } catch (Exception e) {
             ArcadiaGuard.LOGGER.warn("[ArcadiaGuard] Could not parse flag '{}': {}", flag.id(), e.getMessage());
         }

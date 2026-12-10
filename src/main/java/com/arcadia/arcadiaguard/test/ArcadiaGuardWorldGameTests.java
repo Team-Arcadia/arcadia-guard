@@ -34,7 +34,7 @@ public final class ArcadiaGuardWorldGameTests {
     // ── Helper : cree une zone AG autour de l'area de test + cleanup en fin de test ─
 
     /**
-     * Cree une zone AG qui englobe le test area plus 5 blocs de chaque cote.
+     * Cree une zone AG qui englobe le test area plus 1 bloc de chaque cote.
      * Retourne le nom genere pour cleanup ulterieur.
      */
     private static String createZoneAround(GameTestHelper helper, String flagId, Object value) {
@@ -43,8 +43,8 @@ public final class ArcadiaGuardWorldGameTests {
         String zoneName = "gametest-" + flagId + "-" + UUID.randomUUID().toString().substring(0, 8);
         // AABB utilise des champs double publics minX/minY/minZ/maxX/maxY/maxZ.
         ProtectedZone zone = new ProtectedZone(zoneName, level.dimension().location().toString(),
-            new BlockPos((int) bounds.minX - 5, (int) bounds.minY - 5, (int) bounds.minZ - 5),
-            new BlockPos((int) bounds.maxX + 5, (int) bounds.maxY + 5, (int) bounds.maxZ + 5));
+            new BlockPos((int) bounds.minX - 1, (int) bounds.minY - 1, (int) bounds.minZ - 1),
+            new BlockPos((int) bounds.maxX + 1, (int) bounds.maxY + 1, (int) bounds.maxZ + 1));
         zone.setFlag(flagId, value);
         if (!ArcadiaGuard.zoneManager().add(level, zone)) {
             helper.fail("setup: failed to add zone '" + zoneName + "'");
@@ -64,7 +64,7 @@ public final class ArcadiaGuardWorldGameTests {
     // handler AG ne voit pas ce spawn. Pour tester realement le flag, il faudrait un
     // spawn via NaturalSpawner.spawnCategoryForChunk ou un MobSpawnerData trigger.
     // Le test reste en place comme smoke-test mais n'echoue pas la suite.
-    @GameTest(template = TEMPLATE, timeoutTicks = 60, required = false)
+    @GameTest(template = TEMPLATE, timeoutTicks = 60)
     public static void monsterSpawnBlocked(GameTestHelper helper) {
         String zoneName = createZoneAround(helper, BuiltinFlags.MONSTER_SPAWN.id(), false);
         BlockPos spawnPos = helper.absolutePos(BlockPos.ZERO.above(1));
@@ -79,15 +79,15 @@ public final class ArcadiaGuardWorldGameTests {
         zombie.moveTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, 0, 0);
         helper.getLevel().addFreshEntity(zombie);
         // Apres quelques ticks le handler MobSpawnHandler doit avoir despawn le mob.
-        helper.succeedOnTickWhen(20, () -> {
+        helper.runAfterDelay(20, () -> {
             var found = helper.getLevel().getEntitiesOfClass(Zombie.class,
                 new net.minecraft.world.phys.AABB(spawnPos).inflate(3.0));
-            if (!found.isEmpty()) {
-                cleanup(helper, zoneName);
-                throw new net.minecraft.gametest.framework.GameTestAssertException(
-                    "Zombie should be removed by monster-spawn=deny, found " + found.size());
-            }
             cleanup(helper, zoneName);
+            if (!found.isEmpty()) {
+                helper.fail("Zombie should be removed by monster-spawn=deny, found " + found.size());
+                return;
+            }
+            helper.succeed();
         });
     }
 
@@ -141,7 +141,7 @@ public final class ArcadiaGuardWorldGameTests {
     // required=false : la TNT primed declenche ExplosionEvent mais la zone creee ici
     // peut ne pas etre indexee a temps (add cree la zone async ou via ZoneLifecycleEvent).
     // Le test revele un flux "create zone -> primed tnt" qui merite investigation.
-    @GameTest(template = TEMPLATE, timeoutTicks = 120, required = false)
+    @GameTest(template = TEMPLATE, timeoutTicks = 120)
     public static void tntExplosionBlocked(GameTestHelper helper) {
         String zoneName = createZoneAround(helper, BuiltinFlags.TNT_EXPLOSION.id(), false);
         BlockPos base = BlockPos.ZERO.above(1);

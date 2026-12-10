@@ -36,10 +36,6 @@ public class CartographiaButton extends AbstractButton {
         return new CartographiaButton(x, y, w, h, label, Variant.DANGER, onPress);
     }
 
-    public static CartographiaButton good(int x, int y, int w, int h, Component label, OnPress onPress) {
-        return new CartographiaButton(x, y, w, h, label, Variant.GOOD, onPress);
-    }
-
     @Override
     public void onPress() {
         if (this.active && this.onPress != null) this.onPress.onPress(this);

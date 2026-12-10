@@ -23,6 +23,7 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import org.slf4j.Logger;
@@ -80,6 +81,7 @@ public final class ArcadiaGuard {
         }
 
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
+        NeoForge.EVENT_BUS.addListener(this::onServerAboutToStart);
         NeoForge.EVENT_BUS.addListener(this::onServerStarting);
         NeoForge.EVENT_BUS.addListener(this::onServerStopped);
         NeoForge.EVENT_BUS.register(zoneManager);
@@ -90,6 +92,15 @@ public final class ArcadiaGuard {
         ArcadiaGuardCommands.register(event.getDispatcher());
     }
 
+    /**
+     * Dim flags charges avant la generation des chunks de spawn (ServerStarting arrive apres).
+     * Les zones restent chargees dans ServerStarting (InternalZoneProvider.reload).
+     */
+    private void onServerAboutToStart(ServerAboutToStartEvent event) {
+        try { DimFlagSerializer.read(services.dimFlagStore(), ArcadiaGuardPaths.dimFlagsFile()); }
+        catch (java.io.IOException e) { LOGGER.error("[ArcadiaGuard] Failed to load dimension flags", e); }
+    }
+
     private void onServerStarting(ServerStartingEvent event) {
         services.asyncZoneWriter().start();
         services.zoneManager().reload(event.getServer());
@@ -98,8 +109,6 @@ public final class ArcadiaGuard {
         // Apres ServerStarting car a besoin que tous les mods soient charges + flags registres.
         invokeOptionalStatic("com.arcadia.arcadiaguard.selftest.SelfTestCommand", "registerBuiltinScenariosAfterSetup",
             new Class<?>[0]);
-        try { DimFlagSerializer.read(services.dimFlagStore(), ArcadiaGuardPaths.dimFlagsFile()); }
-        catch (java.io.IOException e) { LOGGER.error("[ArcadiaGuard] Failed to load dimension flags", e); }
         services.auditLogger().onServerStarted(event.getServer());
         com.arcadia.arcadiaguard.compat.luckperms.LuckPermsCompat.init();
         // Re-apply chunkload for zones with CHUNKLOAD flag active

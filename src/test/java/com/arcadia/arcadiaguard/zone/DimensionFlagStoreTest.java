@@ -75,18 +75,6 @@ class DimensionFlagStoreTest {
     }
 
     @Test
-    void putAll_mergesData() {
-        var store = new DimensionFlagStore();
-        Map<String, Map<String, Object>> data = new HashMap<>();
-        data.put("dim1", Map.of("pvp", false, "mob-spawn", true));
-        data.put("dim2", Map.of("pvp", true));
-        store.putAll(data);
-        assertEquals(2, store.all().size());
-        assertEquals(false, store.flags("dim1").get("pvp"));
-        assertEquals(true, store.flags("dim1").get("mob-spawn"));
-    }
-
-    @Test
     void multipleDims_independent() {
         var store = new DimensionFlagStore();
         store.setFlag("overworld", "pvp", false);

@@ -13,14 +13,16 @@ import net.neoforged.bus.api.ICancellableEvent;
  * Blocks parkour actions (ParCool mod) inside protected zones when PARCOOL_ACTIONS=deny.
  *
  * <p>Intercepts {@code ParCoolActionEvent.TryToStart} — the canonical pre-start event.
- * Also intercepts {@code TryToContinue} to stop ongoing actions when a player moves
- * into a protected zone mid-action.
  *
  * <p>Uses DynamicEventHandler so registration is silently skipped if ParCool is absent.
  */
 public final class ParcoolHandler implements DynamicEventHandler {
 
-    private static final String EVENT_CLASS = "com.alrex.parcool.api.unstable.action.ParCoolActionEvent$TryToStart";
+    // ParCool 4.x (ex. 1.21.1-4.0.2.0) : package api.action ; ancien package api.unstable.action en repli.
+    static final String[] EVENT_CLASSES = {
+        "com.alrex.parcool.api.action.ParCoolActionEvent$TryToStart",
+        "com.alrex.parcool.api.unstable.action.ParCoolActionEvent$TryToStart",
+    };
 
     private final GuardService guardService;
 
@@ -30,8 +32,20 @@ public final class ParcoolHandler implements DynamicEventHandler {
 
     @Override
     public String eventClassName() {
-        return EVENT_CLASS;
+        ClassLoader cl = ParcoolHandler.class.getClassLoader();
+        for (String name : EVENT_CLASSES) {
+            try {
+                Class.forName(name, false, cl);
+                return name;
+            } catch (ClassNotFoundException | LinkageError ignored) {
+                // essaie le suivant
+            }
+        }
+        return EVENT_CLASSES[0]; // aucun trouve : registerDynamic loggue le WARN
     }
+
+    @Override
+    public String modId() { return "parcool"; }
 
     @Override
     public void handle(Event event) {

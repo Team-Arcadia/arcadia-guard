@@ -33,6 +33,9 @@ public final class SableRagdollHandler implements DynamicEventHandler {
     }
 
     @Override
+    public String modId() { return "sable_player_ragdoll"; }
+
+    @Override
     public void handle(Event event) {
         if (!(event instanceof ICancellableEvent cancellable)) return;
         ServerPlayer player = extractPlayer(event);

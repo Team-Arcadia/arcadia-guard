@@ -172,22 +172,8 @@ public final class InternalZoneProvider implements ZoneProvider {
         try {
             List<ProtectedZone> cands = candidates(dim, pos);
             if (cands.isEmpty()) return ZoneCheckResult.allowed();
-            UUID playerId = player.getUUID();
-            List<ProtectedZone> matching = null;
-            ProtectedZone first = null;
-            for (ProtectedZone zone : cands) {
-                if (zone.enabled() && zone.contains(dim, pos)
-                        && !zone.whitelistedPlayers().contains(playerId)
-                        && !isLpMember(player, zone)) {
-                    if (first == null) { first = zone; }
-                    else {
-                        if (matching == null) { matching = new ArrayList<>(); matching.add(first); }
-                        matching.add(zone);
-                    }
-                }
-            }
-            if (first == null) return ZoneCheckResult.allowed();
-            ProtectedZone winner = matching != null ? ZoneConflictResolver.resolve(matching) : first;
+            ProtectedZone winner = winnerAt(cands, dim, pos);
+            if (winner == null || isMember(player, winner)) return ZoneCheckResult.allowed();
             return new ZoneCheckResult(true, winner.name(), name());
         } catch (Exception e) {
             ArcadiaGuard.LOGGER.error("[ArcadiaGuard] Zone check failed for {}, defaulting to BLOCKED", player.getGameProfile().getName(), e);
@@ -307,22 +293,9 @@ public final class InternalZoneProvider implements ZoneProvider {
         try {
             List<ProtectedZone> cands = candidates(dim, pos);
             if (cands.isEmpty()) return Optional.empty();
-            UUID playerId = player.getUUID();
-            List<ProtectedZone> matching = null;
-            ProtectedZone first = null;
-            for (ProtectedZone zone : cands) {
-                if (zone.enabled() && zone.contains(dim, pos)
-                        && !zone.whitelistedPlayers().contains(playerId)
-                        && !isLpMember(player, zone)) {
-                    if (first == null) { first = zone; }
-                    else {
-                        if (matching == null) { matching = new ArrayList<>(); matching.add(first); }
-                        matching.add(zone);
-                    }
-                }
-            }
-            if (first == null) return Optional.empty();
-            return Optional.of(matching != null ? ZoneConflictResolver.resolve(matching) : first);
+            ProtectedZone winner = winnerAt(cands, dim, pos);
+            if (winner == null || isMember(player, winner)) return Optional.empty();
+            return Optional.of(winner);
         } catch (Exception e) {
             ArcadiaGuard.LOGGER.error("[ArcadiaGuard] checkZone failed for {}, defaulting to not-blocked",
                 player.getGameProfile().getName(), e);
@@ -489,6 +462,33 @@ public final class InternalZoneProvider implements ZoneProvider {
         Boolean v = LP_AVAILABLE_CACHE.get();
         if (v == null) { v = LuckPermsCompat.isAvailable(); LP_AVAILABLE_CACHE.set(v); }
         return v;
+    }
+
+    /**
+     * Picks the zone that governs {@code pos} (priority, then smallest volume), ignoring
+     * membership. Membership is checked only against this winner, so a member of a
+     * sub-zone is free inside it even if not a member of the parent, and a parent member
+     * is still restricted inside a sub-zone they do not belong to.
+     */
+    @Nullable
+    private static ProtectedZone winnerAt(List<ProtectedZone> cands, String dim, BlockPos pos) {
+        List<ProtectedZone> matching = null;
+        ProtectedZone first = null;
+        for (ProtectedZone zone : cands) {
+            if (zone.enabled() && zone.contains(dim, pos)) {
+                if (first == null) { first = zone; }
+                else {
+                    if (matching == null) { matching = new ArrayList<>(); matching.add(first); }
+                    matching.add(zone);
+                }
+            }
+        }
+        if (first == null) return null;
+        return matching != null ? ZoneConflictResolver.resolve(matching) : first;
+    }
+
+    private boolean isMember(ServerPlayer player, ProtectedZone zone) {
+        return zone.whitelistedPlayers().contains(player.getUUID()) || isLpMember(player, zone);
     }
 
     private boolean isLpMember(ServerPlayer player, ProtectedZone zone) {

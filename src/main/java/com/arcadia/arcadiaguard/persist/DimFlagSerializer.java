@@ -27,6 +27,20 @@ public final class DimFlagSerializer {
 
     private DimFlagSerializer() {}
 
+    /**
+     * Point d'écriture unique en jeu : snapshot sur le thread appelant, écriture via
+     * AsyncZoneWriter (clé "dim-flags", coalescée). Écrit en sync si le writer n'existe pas.
+     */
+    public static void saveAsync(DimensionFlagStore store, Path file) {
+        var snapshot = store.snapshot();
+        Runnable task = () -> {
+            try { writeSnapshot(snapshot, file); }
+            catch (IOException e) { ArcadiaGuard.LOGGER.error("[ArcadiaGuard] Failed to save dimension flags", e); }
+        };
+        var writer = ArcadiaGuard.services() == null ? null : ArcadiaGuard.asyncZoneWriter();
+        if (writer == null) task.run(); else writer.schedule("dim-flags", task);
+    }
+
     public static void write(DimensionFlagStore store, Path file) throws IOException {
         writeSnapshot(store.snapshot(), file);
     }
@@ -62,6 +76,13 @@ public final class DimFlagSerializer {
     }
 
     public static void read(DimensionFlagStore store, Path file) throws IOException {
+        read(store, file, id -> ArcadiaGuard.services() == null
+            ? java.util.Optional.empty() : ArcadiaGuard.flagRegistry().get(id));
+    }
+
+    /** {@code flagLookup} donne le flag enregistre pour typer la valeur lue (booleen 0/1 -> Boolean). */
+    public static void read(DimensionFlagStore store, Path file,
+                            java.util.function.Function<String, java.util.Optional<com.arcadia.arcadiaguard.api.flag.Flag<?>>> flagLookup) throws IOException {
         if (!Files.exists(file)) return;
         JsonObject root;
         try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
@@ -77,16 +98,27 @@ public final class DimFlagSerializer {
                 return;
             }
         }
-        store.clear();
+        // Construit la nouvelle map hors du store, puis remplace (pas de fenêtre vide).
+        Map<String, Map<String, Object>> fresh = new java.util.LinkedHashMap<>();
         for (Map.Entry<String, JsonElement> dimEntry : root.entrySet()) {
             if (!dimEntry.getValue().isJsonObject()) continue;
             for (Map.Entry<String, JsonElement> flag : dimEntry.getValue().getAsJsonObject().entrySet()) {
                 JsonElement val = flag.getValue();
                 if (val.isJsonPrimitive()) {
                     JsonPrimitive prim = val.getAsJsonPrimitive();
-                    if (prim.isBoolean()) store.setFlag(dimEntry.getKey(), flag.getKey(), prim.getAsBoolean());
-                    else if (prim.isNumber()) store.setFlag(dimEntry.getKey(), flag.getKey(), prim.getAsInt());
-                    else if (prim.isString()) store.setFlag(dimEntry.getKey(), flag.getKey(), prim.getAsString());
+                    Object raw = prim.isBoolean() ? (Object) prim.getAsBoolean()
+                        : prim.isNumber() ? (Object) prim.getAsNumber()
+                        : prim.isString() ? prim.getAsString() : null;
+                    if (raw == null) continue;
+                    // Typage selon le flag enregistre (ex. booleen ecrit 0/1 -> Boolean).
+                    var registered = flagLookup.apply(flag.getKey());
+                    if (registered.isPresent()) {
+                        var typed = com.arcadia.arcadiaguard.flag.FlagValues.coerce(registered.get(), raw, "dimension '" + dimEntry.getKey() + "'");
+                        if (typed.isEmpty()) continue;
+                        put(fresh, dimEntry.getKey(), flag.getKey(), typed.get());
+                    } else {
+                        put(fresh, dimEntry.getKey(), flag.getKey(), raw instanceof Number n ? (Object) n.intValue() : raw);
+                    }
                 } else if (val.isJsonArray()) {
                     ArrayList<String> list = new ArrayList<>();
                     for (JsonElement item : val.getAsJsonArray()) {
@@ -95,9 +127,14 @@ public final class DimFlagSerializer {
                             if (prim.isString()) list.add(prim.getAsString());
                         }
                     }
-                    store.setFlag(dimEntry.getKey(), flag.getKey(), list);
+                    put(fresh, dimEntry.getKey(), flag.getKey(), list);
                 }
             }
         }
+        store.replaceAll(fresh);
+    }
+
+    private static void put(Map<String, Map<String, Object>> m, String dim, String flagId, Object v) {
+        m.computeIfAbsent(dim, k -> new java.util.LinkedHashMap<>()).put(flagId, v);
     }
 }

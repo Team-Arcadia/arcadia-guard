@@ -21,11 +21,8 @@ public final class ArcadiaGuardConfig {
     public static final ModConfigSpec.BooleanValue ENABLE_SPAWN_BOOK_PROTECTION;
     public static final ModConfigSpec.BooleanValue ENABLE_LEAD_PROTECTION;
     public static final ModConfigSpec.BooleanValue ENABLE_SPAWN_EGG_PROTECTION;
-    public static final ModConfigSpec.ConfigValue<String> MESSAGE_BLOCK_BREAK;
-    public static final ModConfigSpec.ConfigValue<String> MESSAGE_BLOCK_PLACE;
     public static final ModConfigSpec.ConfigValue<String> MESSAGE_IRONSSPELLBOOKS;
     public static final ModConfigSpec.ConfigValue<String> MESSAGE_ARS_NOUVEAU;
-    public static final ModConfigSpec.ConfigValue<String> MESSAGE_SIMPLYSWORDS;
     public static final ModConfigSpec.ConfigValue<String> MESSAGE_OCCULTISM;
     public static final ModConfigSpec.ConfigValue<String> MESSAGE_SUPPLEMENTARIES;
     public static final ModConfigSpec.ConfigValue<String> MESSAGE_APOTHEOSIS;
@@ -33,7 +30,6 @@ public final class ArcadiaGuardConfig {
     public static final ModConfigSpec.ConfigValue<String> MESSAGE_SPAWN_BOOK;
     public static final ModConfigSpec.ConfigValue<String> MESSAGE_LEAD;
     public static final ModConfigSpec.ConfigValue<String> MESSAGE_SPAWN_EGG;
-    public static final ModConfigSpec.ConfigValue<String> MESSAGE_DYNAMIC_ITEM;
 
     public static final ModConfigSpec.IntValue ASYNC_WRITER_CAPACITY;
     public static final ModConfigSpec.ConfigValue<String> ASYNC_WRITER_POLICY;
@@ -71,11 +67,8 @@ public final class ArcadiaGuardConfig {
         builder.pop();
 
         builder.push("messages");
-        MESSAGE_BLOCK_BREAK = builder.define("message_block_break", "Vous ne pouvez pas casser des blocs ici.");
-        MESSAGE_BLOCK_PLACE = builder.define("message_block_place", "Vous ne pouvez pas placer des blocs ici.");
         MESSAGE_IRONSSPELLBOOKS = builder.define("message_ironsspellbooks", "Vous ne pouvez pas lancer ce sort ici.");
         MESSAGE_ARS_NOUVEAU = builder.define("message_arsnouveau", "Vous ne pouvez pas utiliser Ars Nouveau ici.");
-        MESSAGE_SIMPLYSWORDS = builder.define("message_simplyswords", "Vous ne pouvez pas utiliser cette capacite ici.");
         MESSAGE_OCCULTISM = builder.define("message_occultism", "Vous ne pouvez pas utiliser cette magie ici.");
         MESSAGE_SUPPLEMENTARIES = builder.define("message_supplementaries", "Vous ne pouvez pas lancer cet objet ici.");
         MESSAGE_APOTHEOSIS = builder.define("message_apotheosis", "Vous ne pouvez pas casser ces blocs ici.");
@@ -83,7 +76,6 @@ public final class ArcadiaGuardConfig {
         MESSAGE_SPAWN_BOOK = builder.define("message_spawn_book", " Vous ne pouvez pas placer de livres en zone spawn ! | You cannot place books in the spawn area!");
         MESSAGE_LEAD = builder.define("message_lead", "Vous ne pouvez pas utiliser une laisse ici.");
         MESSAGE_SPAWN_EGG = builder.define("message_spawn_egg", "Vous ne pouvez pas utiliser un oeuf de spawn ici.");
-        MESSAGE_DYNAMIC_ITEM = builder.define("message_dynamic_item", "arcadiaguard.message.dynamic_item");
         builder.pop();
 
         builder.push("async_writer");

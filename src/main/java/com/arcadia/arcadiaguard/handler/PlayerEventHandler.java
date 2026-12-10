@@ -40,6 +40,7 @@ public final class PlayerEventHandler
     private final Object2IntOpenHashMap<UUID> tickCounter = new Object2IntOpenHashMap<>();
     private final Map<UUID, String> playerCurrentZone = new ConcurrentHashMap<>();
     private final Map<UUID, BlockPos> lastSafePos = new ConcurrentHashMap<>();
+    private final Map<UUID, BlockPos> lastCheckPos = new ConcurrentHashMap<>();
     private final Map<UUID, GameType> originalGameMode = new ConcurrentHashMap<>();
     private final Map<UUID, GameType> appliedGameMode = new ConcurrentHashMap<>();
     /** S-H21 : dernier etat envoye au client pour parcool_actions. */
@@ -93,6 +94,7 @@ public final class PlayerEventHandler
             WandItem.clearSelection(id);
             playerCurrentZone.remove(id);
             lastSafePos.remove(id);
+            lastCheckPos.remove(id);
         }
     }
 
@@ -102,6 +104,7 @@ public final class PlayerEventHandler
         tickCounter.removeInt(id);
         playerCurrentZone.remove(id);
         lastSafePos.remove(id);
+        lastCheckPos.remove(id);
         if (event.getEntity() instanceof ServerPlayer spLogout) restoreGameMode(spLogout);
         originalGameMode.remove(id);
         appliedGameMode.remove(id);
@@ -149,51 +152,60 @@ public final class PlayerEventHandler
             Optional<ProtectedZone> oldZoneOpt = oldZoneName == null
                 ? Optional.empty()
                 : (Optional<ProtectedZone>)(Optional<?>) guard.zoneManager().get(player.serverLevel(), oldZoneName);
+            // Sortie de l'ancienne zone (vers hors zone OU vers une autre zone non enfant) → flag EXIT
+            ProtectedZone exitBlocker = oldZoneOpt.isPresent() && !guard.shouldBypass(player)
+                ? findExitBlocker(player, oldZoneOpt.get(), zoneOpt.orElse(null)) : null;
+            if (exitBlocker != null) {
+                {
+                    // Teleport back to the previous position inside the zone, sinon centre (safe Y)
+                    ProtectedZone z = exitBlocker;
+                    BlockPos prev = lastCheckPos.get(id);
+                    if (prev != null && z.contains(z.dimension(), prev)) {
+                        player.teleportTo(player.serverLevel(), prev.getX() + 0.5, prev.getY(), prev.getZ() + 0.5,
+                            player.getYRot(), player.getXRot());
+                    } else {
+                        double cx = (z.minX() + z.maxX()) / 2.0 + 0.5;
+                        double cz = (z.minZ() + z.maxZ()) / 2.0 + 0.5;
+                        double cy = findSafeY(player.serverLevel(), (int) Math.floor(cx), z.minY(), z.maxY(), (int) Math.floor(cz));
+                        player.teleportTo(player.serverLevel(), cx, cy, cz,
+                            player.getYRot(), player.getXRot());
+                    }
+                    player.displayClientMessage(
+                        Component.translatable("arcadiaguard.message.exit"), true);
+                    guard.auditDenied(player, z.name(), pos, BuiltinFlags.EXIT, "exit");
+                    return;
+                }
+            }
             if (newZoneName != null && zoneOpt.isPresent()) {
                 // Entering a new zone → check ENTRY flag
                 ProtectedZone zone = zoneOpt.get();
-                if (!guard.shouldBypass(player) && !guard.isZoneMember(player, zone)) {
+                boolean privileged = guard.shouldBypass(player) || guard.isZoneMember(player, zone);
+                if (!privileged && zone.enabled()) {
                     boolean entryAllowed = guard.isFlagAllowedOrUnset(zone, BuiltinFlags.ENTRY, player.serverLevel());
                     if (!entryAllowed) {
-                        // Push back to last known safe position
-                        BlockPos safe = lastSafePos.getOrDefault(id, pos.offset(0, 0, 0));
+                        // Push back to last known safe position, sinon point le plus proche hors bbox
+                        BlockPos safe = lastSafePos.get(id);
+                        if (safe == null || zone.contains(zone.dimension(), safe)) {
+                            safe = nearestOutside(player.serverLevel(), zone, pos);
+                        }
                         player.teleportTo(
                             player.serverLevel(),
                             safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5,
                             player.getYRot(), player.getXRot());
+                        lastSafePos.put(id, safe);
                         player.displayClientMessage(
                             Component.translatable("arcadiaguard.message.entry"), true);
                         guard.auditDenied(player, zone.name(), pos, BuiltinFlags.ENTRY, "entry");
                         return; // don't update zone tracking
                     }
                 }
-                // Suppress Apotheosis charms if CHARM_USE=deny (skip for bypass/members)
-                if (!guard.shouldBypass(player) && !guard.isZoneMember(player, zone)) {
-                    if (!guard.isZoneDenying(zone, BuiltinFlags.CHARM_USE, player.serverLevel())) {
-                        charmHandler.restoreCharms(player);
-                    } else {
-                        charmHandler.suppressCharms(player);
-                    }
+                // Apotheosis charms : supprimes si CHARM_USE=deny, restaures sinon (bypass/membres inclus)
+                if (!privileged && guard.isZoneDenying(zone, BuiltinFlags.CHARM_USE, player.serverLevel())) {
+                    charmHandler.suppressCharms(player);
+                } else {
+                    charmHandler.restoreCharms(player);
                 }
             } else if (newZoneName == null && oldZoneName != null) {
-                // Exiting a zone → check EXIT flag (player already outside, just message)
-                if (oldZoneOpt.isPresent() && !guard.shouldBypass(player)
-                        && !guard.isZoneMember(player, oldZoneOpt.get())) {
-                    boolean exitAllowed = guard.isFlagAllowedOrUnset(oldZoneOpt.get(), BuiltinFlags.EXIT, player.serverLevel());
-                    if (!exitAllowed) {
-                        // Teleport back inside the zone (center, safe Y)
-                        ProtectedZone z = oldZoneOpt.get();
-                        double cx = (z.minX() + z.maxX()) / 2.0 + 0.5;
-                        double cz = (z.minZ() + z.maxZ()) / 2.0 + 0.5;
-                        double cy = findSafeY(player.serverLevel(), (int) Math.floor(cx), z.minY(), z.maxY(), (int) Math.floor(cz));
-                        player.teleportTo(player.serverLevel(), cx, cy, cz,
-                            player.getYRot(), player.getXRot());
-                        player.displayClientMessage(
-                            Component.translatable("arcadiaguard.message.exit"), true);
-                        guard.auditDenied(player, z.name(), pos, BuiltinFlags.EXIT, "exit");
-                        return;
-                    }
-                }
                 // Leaving a zone → restore charms if they were suppressed
                 charmHandler.restoreCharms(player);
             }
@@ -204,9 +216,13 @@ public final class PlayerEventHandler
         }
 
         // Track last safe position (outside any zone OR in a zone where ENTRY is allowed)
-        if (newZoneName == null) {
-            lastSafePos.put(id, pos);
+        if (isSafeStanding(player.serverLevel(), pos)) {
+            boolean allowedHere = zoneOpt.isEmpty() || !zoneOpt.get().enabled()
+                || guard.shouldBypass(player) || guard.isZoneMember(player, zoneOpt.get())
+                || guard.isFlagAllowedOrUnset(zoneOpt.get(), BuiltinFlags.ENTRY, player.serverLevel());
+            if (allowedHere) lastSafePos.put(id, pos);
         }
+        lastCheckPos.put(id, pos);
 
         // S-H21 : sync du flag PARCOOL_ACTIONS au client (necessaire car l'action
         // parcool s'execute cote client local, pas sur le serveur). Fallback dim.
@@ -229,7 +245,7 @@ public final class PlayerEventHandler
                     player.sendSystemMessage(
                         Component.translatable("arcadiaguard.message.parcool_actions")
                             .withStyle(net.minecraft.ChatFormatting.RED));
-                    guard.auditDenied(player, zoneOpt.get().name(), pos, BuiltinFlags.PARCOOL_ACTIONS, "parcool_actions");
+                    guard.auditDenied(player, zoneOpt.map(ProtectedZone::name).orElse("(dimension)"), pos, BuiltinFlags.PARCOOL_ACTIONS, "parcool_actions");
                 }
             }
         }
@@ -301,7 +317,7 @@ public final class PlayerEventHandler
         }
 
         // HEAL_AMOUNT / FEED_AMOUNT (valeurs par seconde → on tick au pas ZONE_CHECK_INTERVAL=10)
-        if (zoneOpt.isPresent() && tick % 20 == 0) {
+        if (zoneOpt.isPresent() && zoneOpt.get().enabled() && tick % 20 == 0) {
             ProtectedZone zone = zoneOpt.get();
             @SuppressWarnings("unchecked")
             Function<String, Optional<ProtectedZone>> lookup =
@@ -449,6 +465,75 @@ public final class PlayerEventHandler
     }
 
     /** Finds the lowest Y inside [minY, maxY] where two consecutive non-solid blocks sit above a solid one. */
+    /** true si {@code zone} est {@code ancestorName} ou l'un de ses descendants (chaine parent). */
+    private boolean isDescendantOf(ServerPlayer player, ProtectedZone zone, String ancestorName) {
+        ProtectedZone cur = zone;
+        for (int i = 0; cur != null && i < 16; i++) {
+            if (cur.name().equals(ancestorName)) return true;
+            String parent = cur.parent();
+            if (parent == null) return false;
+            @SuppressWarnings("unchecked")
+            Optional<ProtectedZone> p = (Optional<ProtectedZone>)(Optional<?>) guard.zoneManager().get(player.serverLevel(), parent);
+            cur = p.orElse(null);
+        }
+        return false;
+    }
+
+    /** Point le plus proche juste hors de la bbox de la zone (face la plus proche), Y sur sol sur. */
+    static BlockPos nearestOutside(ServerLevel level, ProtectedZone z, BlockPos pos) {
+        int dxMin = pos.getX() - z.minX(), dxMax = z.maxX() - pos.getX();
+        int dzMin = pos.getZ() - z.minZ(), dzMax = z.maxZ() - pos.getZ();
+        int best = Math.min(Math.min(dxMin, dxMax), Math.min(dzMin, dzMax));
+        int x = pos.getX(), zc = pos.getZ();
+        if (best == dxMin) x = z.minX() - 1;
+        else if (best == dxMax) x = z.maxX() + 1;
+        else if (best == dzMin) zc = z.minZ() - 1;
+        else zc = z.maxZ() + 1;
+        int minY = level.getMinBuildHeight() + 1;
+        int maxY = Math.min(level.getMaxBuildHeight(), level.getMinBuildHeight() + level.dimensionType().logicalHeight()) - 2;
+        int py = Math.max(minY, Math.min(maxY, pos.getY()));
+        for (int d = 0; d <= 64; d++) {
+            int down = py - d;
+            if (down >= minY && isSafeStanding(level, new BlockPos(x, down, zc))) return new BlockPos(x, down, zc);
+            int up = py + d;
+            if (d > 0 && up <= maxY && isSafeStanding(level, new BlockPos(x, up, zc))) return new BlockPos(x, up, zc);
+        }
+        return new BlockPos(x, py, zc);
+    }
+
+    /** Feet + head non solides, sol solide sous les pieds. */
+    static boolean isSafeStanding(ServerLevel level, BlockPos feet) {
+        return level.getBlockState(feet.below()).isSolid()
+            && !level.getBlockState(feet).isSolid()
+            && !level.getBlockState(feet.above()).isSolid();
+    }
+
+    /**
+     * Zone dont la sortie est refusee parmi celles que le joueur quitte reellement
+     * (old et ses ancetres dont la nouvelle position n'est ni la zone ni un descendant).
+     * Zones desactivees ignorees. Une zone dont le parent contient encore le joueur
+     * n'est bloquee que par une valeur EXIT explicite (pas l'heritage du parent).
+     */
+    private ProtectedZone findExitBlocker(ServerPlayer player, ProtectedZone oldZone, ProtectedZone newZone) {
+        ProtectedZone cur = oldZone;
+        for (int i = 0; cur != null && i < 16; i++) {
+            if (isDescendantOf(player, newZone, cur.name())) return null; // still inside cur
+            if (cur.enabled() && !guard.isZoneMember(player, cur)) {
+                boolean parentStillContains = cur.parent() != null && isDescendantOf(player, newZone, cur.parent());
+                boolean denied = parentStillContains
+                    ? Boolean.FALSE.equals(cur.flagValues().get(BuiltinFlags.EXIT.id()))
+                    : !guard.isFlagAllowedOrUnset(cur, BuiltinFlags.EXIT, player.serverLevel());
+                if (denied) return cur;
+            }
+            String parent = cur.parent();
+            if (parent == null) return null;
+            @SuppressWarnings("unchecked")
+            Optional<ProtectedZone> p = (Optional<ProtectedZone>)(Optional<?>) guard.zoneManager().get(player.serverLevel(), parent);
+            cur = p.orElse(null);
+        }
+        return null;
+    }
+
     private static double findSafeY(ServerLevel level, int x, int minY, int maxY, int z) {
         int start = Math.max(minY, level.getMinBuildHeight());
         int end = Math.min(maxY - 1, level.getMaxBuildHeight() - 2);

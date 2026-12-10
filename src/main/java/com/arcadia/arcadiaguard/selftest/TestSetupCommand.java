@@ -86,9 +86,6 @@ public final class TestSetupCommand {
     /** Expose la file pour permettre a d'autres commandes (ex: /ag diagnostic) de chainer leurs taches. */
     public static void enqueue(Runnable task) { PENDING.addLast(task); }
 
-    /** True si la file contient encore au moins une tache. */
-    public static boolean isQueueBusy() { return !PENDING.isEmpty(); }
-
     // ── Brigadier ────────────────────────────────────────────────────────────
 
     public static LiteralArgumentBuilder<CommandSourceStack> build() {

@@ -141,6 +141,7 @@ public final class GuardService implements IGuardService {
     @SuppressWarnings("unchecked")
     public ZoneCheckResult checkFlag(ServerPlayer player, BlockPos pos, Flag<Boolean> flag) {
         if (shouldBypass(player)) return ZoneCheckResult.allowed();
+        if (isFrequencyDisabled(flag)) return ZoneCheckResult.allowed();
         Level level = player.serverLevel();
         Optional<IZone> zoneOpt = this.zoneManager.findZoneContaining(level, pos);
         Function<String, Optional<ProtectedZone>> lookup = name ->
@@ -155,7 +156,12 @@ public final class GuardService implements IGuardService {
         }
 
         ProtectedZone zone = (ProtectedZone) zoneOpt.get();
-        if (!zone.enabled()) return ZoneCheckResult.allowed();
+        if (!zone.enabled()) {
+            // Zone désactivée = pas de zone : repli sur les flags de dimension.
+            return resolveDimFlag(level, flag)
+                .map(v -> v ? ZoneCheckResult.allowed() : ZoneCheckResult.blocked("(dimension)"))
+                .orElse(ZoneCheckResult.allowed());
+        }
         if (zone.whitelistedPlayers().contains(player.getUUID())) return ZoneCheckResult.allowed();
         Optional<Boolean> resolved = FlagResolver.resolveOptional(zone, flag, lookup, dimLookup);
         return resolved.map(v -> v ? ZoneCheckResult.allowed() : ZoneCheckResult.blocked(zone.name()))
@@ -214,6 +220,7 @@ public final class GuardService implements IGuardService {
     public GuardResult blockIfFlagDenied(ServerPlayer player, BlockPos pos, BooleanFlag flag,
                                          String actionName, String message) {
         if (shouldBypass(player)) return new GuardResult(false, "");
+        if (isFrequencyDisabled(flag)) return new GuardResult(false, "");
 
         Optional<ProtectedZone> zoneOpt = this.zoneManager.checkZone(player, pos);
         Optional<Boolean> resolved;
@@ -245,7 +252,8 @@ public final class GuardService implements IGuardService {
      */
     @SuppressWarnings("unchecked")
     public boolean isZoneDenying(ProtectedZone zone, BooleanFlag flag, Level level) {
-        if (!zone.enabled()) return false;
+        // Zone désactivée = pas de zone : repli sur les flags de dimension.
+        if (!zone.enabled()) return resolveDimFlag(level, flag).map(v -> !v).orElse(false);
         if (isFrequencyDisabled(flag)) return false;
         Function<String, Optional<ProtectedZone>> lookup = name ->
             (Optional<ProtectedZone>)(Optional<?>) this.zoneManager.get(level, name);
@@ -287,7 +295,7 @@ public final class GuardService implements IGuardService {
         Optional<IZone> zoneOpt = this.zoneManager.findZoneContaining(level, pos);
         if (zoneOpt.isPresent()) {
             ProtectedZone zone = (ProtectedZone) zoneOpt.get();
-            if (!zone.enabled()) return java.util.List.of();
+            if (!zone.enabled()) return resolveDimFlag(level, flag).orElse(java.util.List.of());
             Function<String, Optional<ProtectedZone>> lookup = name ->
                 (Optional<ProtectedZone>)(Optional<?>) this.zoneManager.get(level, name);
             Function<String, java.util.Map<String, Object>> dimLookup = dim -> this.dimFlagStore.flags(dim);
@@ -296,15 +304,7 @@ public final class GuardService implements IGuardService {
             return resolved.orElse(java.util.List.of());
         }
         // Hors zone -> uniquement dim flag.
-        String dimKey = com.arcadia.arcadiaguard.util.DimensionUtils.keyOf(level);
-        var dimFlags = this.dimFlagStore.flags(dimKey);
-        Object raw = dimFlags == null ? null : dimFlags.get(flag.id());
-        if (raw instanceof java.util.List<?> list) {
-            java.util.List<String> out = new java.util.ArrayList<>();
-            for (Object o : list) if (o instanceof String s) out.add(s);
-            return out;
-        }
-        return java.util.List.of();
+        return resolveDimFlag(level, flag).orElse(java.util.List.of());
     }
 
     /**
@@ -317,12 +317,16 @@ public final class GuardService implements IGuardService {
         Optional<Boolean> resolved;
         if (zoneIZoneOpt.isPresent()) {
             ProtectedZone zone = (ProtectedZone) zoneIZoneOpt.get();
-            if (!zone.enabled()) return false;
-            @SuppressWarnings("unchecked")
-            Function<String, Optional<ProtectedZone>> lookup = name ->
-                (Optional<ProtectedZone>)(Optional<?>) this.zoneManager.get(level, name);
-            Function<String, java.util.Map<String, Object>> dimLookup = dim -> this.dimFlagStore.flags(dim);
-            resolved = FlagResolver.resolveOptional(zone, flag, lookup, dimLookup);
+            if (!zone.enabled()) {
+                // Zone désactivée = pas de zone : repli sur les flags de dimension.
+                resolved = resolveDimFlag(level, flag);
+            } else {
+                @SuppressWarnings("unchecked")
+                Function<String, Optional<ProtectedZone>> lookup = name ->
+                    (Optional<ProtectedZone>)(Optional<?>) this.zoneManager.get(level, name);
+                Function<String, java.util.Map<String, Object>> dimLookup = dim -> this.dimFlagStore.flags(dim);
+                resolved = FlagResolver.resolveOptional(zone, flag, lookup, dimLookup);
+            }
         } else {
             resolved = resolveDimFlag(level, flag);
         }
@@ -334,10 +338,8 @@ public final class GuardService implements IGuardService {
     private <T> Optional<T> resolveDimFlag(Level level, com.arcadia.arcadiaguard.api.flag.Flag<T> flag) {
         String dimKey = com.arcadia.arcadiaguard.util.DimensionUtils.keyOf(level);
         java.util.Map<String, Object> dimFlags = this.dimFlagStore.flags(dimKey);
-        Object raw = dimFlags.get(flag.id());
-        if (raw == null) return Optional.empty();
-        try { return Optional.of((T) raw); }
-        catch (ClassCastException ignored) { return Optional.empty(); }
+        Object raw = dimFlags == null ? null : dimFlags.get(flag.id());
+        return com.arcadia.arcadiaguard.flag.FlagValues.coerce(flag, raw, "dimension '" + dimKey + "'");
     }
 
     public ZoneManager zoneManager() {
@@ -351,6 +353,9 @@ public final class GuardService implements IGuardService {
      */
     @SuppressWarnings("unchecked")
     public boolean isFlagAllowedOrUnset(ProtectedZone zone, BooleanFlag flag, Level level) {
+        if (isFrequencyDisabled(flag)) return true;
+        // Zone désactivée = pas de zone : repli sur les flags de dimension.
+        if (!zone.enabled()) return resolveDimFlag(level, flag).orElse(true);
         Function<String, Optional<ProtectedZone>> lookup = name ->
             (Optional<ProtectedZone>)(Optional<?>) this.zoneManager.get(level, name);
         Function<String, java.util.Map<String, Object>> dimLookup = dim -> this.dimFlagStore.flags(dim);

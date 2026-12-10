@@ -129,7 +129,7 @@ public final class ZoneManager implements IZoneManager {
             // Component.translatable() avec sa locale.
             String desc = "arcadiaguard.flag." + flag.id() + ".description";
             flags.add(new FlagEntry(flag.id(), FlagUtils.formatFlagLabel(flag.id()),
-                boolVal, inherited, desc != null ? desc : "", type, strVal, source));
+                boolVal, inherited, desc, type, strVal, source));
         }
         List<MemberEntry> members = new ArrayList<>();
         for (UUID uuid : zone.whitelistedPlayers()) {

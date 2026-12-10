@@ -54,6 +54,7 @@ public final class IronsSpellbooksHandler extends AbstractSpellHandler {
     }
 
     @Override public String eventClassName() { return EVENT_CLASS; }
+    @Override public String modId() { return "irons_spellbooks"; }
 
     @Override
     protected ServerPlayer extractPlayer(Event event) {

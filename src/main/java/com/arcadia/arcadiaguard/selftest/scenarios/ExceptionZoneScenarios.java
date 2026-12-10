@@ -114,4 +114,46 @@ public final class ExceptionZoneScenarios {
             return ScenarioResult.pass(id(), "flag parent herite correctement par zone enfant sans override", ms);
         }
     };
+
+    /** Issue #10 : un membre de la sous-zone y est libre, mais reste bloque dans le reste du parent. */
+    public static final Scenario CHILD_MEMBER_FREE_IN_CHILD_ONLY = new Scenario() {
+        @Override public String id() { return "child-member-free-in-child"; }
+        @Override public String category() { return "exception-zones"; }
+        @Override public ScenarioResult run(TestContext ctx) {
+            long s = System.nanoTime();
+            if (ArcadiaGuard.guardService().shouldBypass(ctx.player())) {
+                return ScenarioResult.skip(id(), "player bypass actif (active Debug)");
+            }
+
+            String parentName = "selftest-parent-" + UUID.randomUUID().toString().substring(0, 6);
+            String childName  = "selftest-child-"  + UUID.randomUUID().toString().substring(0, 6);
+            String dim = ctx.level().dimension().location().toString();
+            BlockPos center = ctx.player().blockPosition();
+
+            ProtectedZone parent = new ProtectedZone(parentName, dim,
+                center.offset(-10, -3, -10), center.offset(10, 10, 10));
+            ArcadiaGuard.zoneManager().add(ctx.level(), parent);
+            ProtectedZone child = new ProtectedZone(childName, dim,
+                center.offset(-3, -2, -3), center.offset(3, 5, 3));
+            child.setParent(parentName);
+            ArcadiaGuard.zoneManager().add(ctx.level(), child);
+            ArcadiaGuard.zoneManager().whitelistAdd(ctx.level(), childName,
+                ctx.player().getUUID(), ctx.player().getGameProfile().getName());
+
+            boolean blockedInChild = ArcadiaGuard.zoneManager().check(ctx.player(), center).blocked();
+            boolean blockedInParent = ArcadiaGuard.zoneManager().check(ctx.player(), center.offset(8, 0, 8)).blocked();
+
+            ArcadiaGuard.zoneManager().remove(ctx.level(), childName);
+            ArcadiaGuard.zoneManager().remove(ctx.level(), parentName);
+
+            long ms = (System.nanoTime() - s) / 1_000_000;
+            if (blockedInChild) {
+                return ScenarioResult.fail(id(), "membre de la sous-zone bloque dans la sous-zone (zone parent appliquee)", ms);
+            }
+            if (!blockedInParent) {
+                return ScenarioResult.fail(id(), "membre de la sous-zone seulement non bloque dans le reste du parent", ms);
+            }
+            return ScenarioResult.pass(id(), "libre dans la sous-zone, bloque dans le parent", ms);
+        }
+    };
 }

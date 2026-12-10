@@ -172,7 +172,7 @@ public final class VanillaExtraHandler {
         if (zone != null && guard.isZoneMember(player, zone)) return;
 
         String rawCmd = event.getParseResults().getReader().getString();
-        String firstToken = extractCommandToken(rawCmd);
+        String firstToken = canonical(extractCommandToken(rawCmd), null);
         // Exception : toujours autoriser les commandes ArcadiaGuard (anti lock-out admin).
         if (firstToken.equals("ag") || firstToken.equals("arcadiaguard")) return;
 
@@ -186,25 +186,103 @@ public final class VanillaExtraHandler {
             return;
         }
 
-        // Mode blacklist : uniquement si une zone concrete fournit la liste (pas de lookup dim pour la liste).
-        if (zone == null) return;
-        java.util.List<String> blacklist = readBlacklist(zone);
+        // Mode blacklist : liste resolue zone -> parent -> dimension.
+        java.util.List<String> blacklist = guard.resolveListAt(level, pos, BuiltinFlags.EXEC_COMMAND_BLACKLIST);
         if (blacklist.isEmpty()) return;
+        var dispatcher = player.server.getCommands().getDispatcher();
+        java.util.List<java.util.List<String>> executed = commandChainTokens(rawCmd, dispatcher);
         for (String entry : blacklist) {
-            String normalized = entry.startsWith("/") ? entry.substring(1) : entry;
-            normalized = normalized.toLowerCase(java.util.Locale.ROOT);
-            if (firstToken.equalsIgnoreCase(normalized)) {
-                event.setCanceled(true);
-                sendDeny(player, "exec_command_blacklist", firstToken);
-                guard.auditDenied(player, zoneName, pos,
-                    BuiltinFlags.EXEC_COMMAND, "exec_command:" + firstToken);
-                return;
+            java.util.List<String> entryTokens = tokens(entry.trim(), dispatcher);
+            if (entryTokens.isEmpty()) continue;
+            for (java.util.List<String> cmdTokens : executed) {
+                if (startsWithTokens(cmdTokens, entryTokens)) {
+                    String cmd = cmdTokens.get(0);
+                    event.setCanceled(true);
+                    sendDeny(player, "exec_command_blacklist", cmd);
+                    guard.auditDenied(player, zoneName, pos,
+                        BuiltinFlags.EXEC_COMMAND, "exec_command:" + cmd);
+                    return;
+                }
             }
         }
     }
 
+    /** Vrai si {@code cmd} commence par tous les tokens complets de {@code prefix}. */
+    static boolean startsWithTokens(java.util.List<String> cmd, java.util.List<String> prefix) {
+        if (prefix.size() > cmd.size()) return false;
+        for (int i = 0; i < prefix.size(); i++) {
+            if (!cmd.get(i).equals(prefix.get(i))) return false;
+        }
+        return true;
+    }
+
+    /** Tokens d'une commande : le 1er est canonique (namespace retire, alias resolu), minuscules. */
+    private static java.util.List<String> tokens(String raw,
+            com.mojang.brigadier.CommandDispatcher<?> dispatcher) {
+        String s = raw.trim();
+        if (s.startsWith("/")) s = s.substring(1);
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (s.isEmpty()) return out;
+        for (String t : s.toLowerCase(java.util.Locale.ROOT).split("\\s+")) {
+            if (!t.isEmpty()) out.add(t);
+        }
+        if (!out.isEmpty()) out.set(0, canonical(out.get(0), dispatcher));
+        return out;
+    }
+
+    /**
+     * Commandes effectivement executees : la commande racine, puis pour chaque
+     * {@code execute ... run <cmd>} ou {@code return run <cmd>} la commande apres {@code run}
+     * (recursif). Chaque nom est canonique (namespace retire, alias Brigadier resolu).
+     */
+    static java.util.List<String> commandChain(String raw,
+            com.mojang.brigadier.CommandDispatcher<?> dispatcher) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (java.util.List<String> t : commandChainTokens(raw, dispatcher)) out.add(t.get(0));
+        return out;
+    }
+
+    /** Comme {@link #commandChain} mais chaque commande est la liste complete de ses tokens. */
+    static java.util.List<java.util.List<String>> commandChainTokens(String raw,
+            com.mojang.brigadier.CommandDispatcher<?> dispatcher) {
+        java.util.List<java.util.List<String>> out = new java.util.ArrayList<>();
+        java.util.List<String> cur = tokens(raw, dispatcher);
+        for (int guardLoop = 0; guardLoop < 16 && !cur.isEmpty(); guardLoop++) {
+            out.add(cur);
+            String name = cur.get(0);
+            int run;
+            if (name.equals("execute")) {
+                run = cur.indexOf("run");
+            } else if (name.equals("return") && cur.size() > 1 && cur.get(1).equals("run")) {
+                run = 1;
+            } else {
+                break;
+            }
+            if (run < 0 || run + 1 >= cur.size()) break;
+            java.util.List<String> next = new java.util.ArrayList<>(cur.subList(run + 1, cur.size()));
+            next.set(0, canonical(next.get(0), dispatcher));
+            cur = next;
+        }
+        return out;
+    }
+
+    /** Retire le namespace ({@code minecraft:tp} -> {@code tp}) et suit la redirection Brigadier. */
+    static String canonical(String token, com.mojang.brigadier.CommandDispatcher<?> dispatcher) {
+        int colon = token.indexOf(':');
+        String name = colon >= 0 ? token.substring(colon + 1) : token;
+        if (dispatcher == null) return name;
+        var node = dispatcher.getRoot().getChild(name);
+        for (int i = 0; node != null && node.getRedirect() != null && i < 8; i++) {
+            var target = node.getRedirect();
+            if (target == dispatcher.getRoot() || target.getName().isEmpty()) break;
+            name = target.getName();
+            node = target;
+        }
+        return name;
+    }
+
     /** Extrait le 1er token d'une commande "/tp Steve 0 0 0" -> "tp". */
-    private static String extractCommandToken(String raw) {
+    static String extractCommandToken(String raw) {
         int start = raw.startsWith("/") ? 1 : 0;
         int end = raw.length();
         for (int i = start; i < raw.length(); i++) {
@@ -212,13 +290,6 @@ public final class VanillaExtraHandler {
             if (c == ' ' || c == '\t') { end = i; break; }
         }
         return raw.substring(start, end).toLowerCase(java.util.Locale.ROOT);
-    }
-
-    @SuppressWarnings("unchecked")
-    private java.util.List<String> readBlacklist(ProtectedZone zone) {
-        Object raw = zone.flagValues().getOrDefault(BuiltinFlags.EXEC_COMMAND_BLACKLIST.id(), java.util.List.of());
-        if (!(raw instanceof java.util.List<?> list)) return java.util.List.of();
-        return list.stream().filter(String.class::isInstance).map(String.class::cast).toList();
     }
 
     /** Overload simple pour messages non-parametres. */

@@ -39,6 +39,7 @@ public final class ArsNouveauHandler extends AbstractSpellHandler
     }
 
     @Override public String eventClassName() { return EVENT_CLASS; }
+    @Override public String modId() { return "ars_nouveau"; }
 
     @Override
     protected ServerPlayer extractPlayer(Event event) {
@@ -126,6 +127,8 @@ public final class ArsNouveauHandler extends AbstractSpellHandler
         try {
             Object componentType = ReflectionHelper.field(
                 "com.hollingsworth.arsnouveau.setup.registry.DataComponentRegistry", "WARP_SCROLL").orElse(null);
+            // Ars 5.13 : WARP_SCROLL est un DeferredHolder (Supplier), pas le DataComponentType lui-meme.
+            if (componentType instanceof java.util.function.Supplier<?> holder) componentType = holder.get();
             if (!(componentType instanceof DataComponentType<?> type)) return null;
             Object warpScrollData = stack.get(type);
             if (warpScrollData == null) return null;

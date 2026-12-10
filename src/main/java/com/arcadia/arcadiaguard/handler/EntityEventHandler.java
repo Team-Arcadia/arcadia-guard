@@ -90,23 +90,19 @@ public final class EntityEventHandler {
                     guard.auditDenied(sp, zoneName, vpos, BuiltinFlags.PLAYER_DAMAGE, "player_damage");
                 }
             }
-        } else if (victim instanceof Animal) {
+        } else {
             // Convention GUI : "ON" (vert) = value=false = protection active
             // → on utilise isZoneDenying comme tous les autres flags (cohérence sémantique).
-            if (isDenyingHere(zone, level, vpos, BuiltinFlags.ANIMAL_INVINCIBLE)) {
+            if (victim instanceof Animal && isDenyingHere(zone, level, vpos, BuiltinFlags.ANIMAL_INVINCIBLE)) {
                 event.setCanceled(true);
                 if (attacker instanceof ServerPlayer sp) {
                     guard.auditDenied(sp, zoneName, vpos, BuiltinFlags.ANIMAL_INVINCIBLE, "animal_invincible");
                 }
                 return;
             }
-            if (isDenyingHere(zone, level, vpos, BuiltinFlags.MOB_DAMAGE)) {
-                event.setCanceled(true);
-                if (attacker instanceof ServerPlayer sp) {
-                    guard.auditDenied(sp, zoneName, vpos, BuiltinFlags.MOB_DAMAGE, "mob_damage");
-                }
-            }
-        } else if (victim instanceof Monster) {
+            // mob-damage : meme classement par categorie que le spawn (monstres + animaux).
+            BooleanFlag cat = categoryFlagFor(victim);
+            if (cat == null) return;
             if (isDenyingHere(zone, level, vpos, BuiltinFlags.MOB_DAMAGE)) {
                 event.setCanceled(true);
                 if (attacker instanceof ServerPlayer sp) {
@@ -199,50 +195,95 @@ public final class EntityEventHandler {
         if (level.isClientSide()) return;
         Mob entity = event.getEntity();
         net.minecraft.core.BlockPos pos = entity.blockPosition();
-        var entityKey = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+        if (isSpawnDenied(level, pos, entity)) event.setSpawnCancelled(true);
+    }
 
-        // 0) Whitelist (mob-spawn-allowlist) : si non vide, override tous les autres flags.
-        //    Mob match l'allowlist → autorisé. Mob ne match pas → bloqué.
+    /**
+     * Regles de spawn communes a FinalizeSpawnEvent et EntityJoinLevelEvent :
+     * 0) allowlist (si non vide, override tout), 1) mob-spawn, 2) blacklist par id,
+     * 3) flag par categorie (monster/animal/villager).
+     */
+    private boolean isSpawnDenied(Level level, BlockPos pos, Mob mob) {
+        var entityKey = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
+        // Zone resolue une seule fois pour les 4 lookups.
+        ProtectedZone zone = guard.zoneManager().findZoneContaining(level, pos)
+            .filter(z -> z instanceof ProtectedZone).map(z -> (ProtectedZone) z).orElse(null);
         if (entityKey != null) {
-            java.util.List<String> allowlist = guard.resolveListAt(level, pos, BuiltinFlags.MOB_SPAWN_ALLOWLIST);
-            if (!allowlist.isEmpty()) {
-                if (!matchesMobList(allowlist, entityKey)) {
-                    event.setSpawnCancelled(true);
-                }
-                return;
-            }
+            java.util.List<String> allowlist = resolveListIn(zone, level, BuiltinFlags.MOB_SPAWN_ALLOWLIST);
+            if (!allowlist.isEmpty()) return !matchesMobList(allowlist, entityKey);
         }
-
-        // 1) Blocage global : mob-spawn=deny stoppe toute apparition.
-        if (guard.isZoneDenying(level, pos, BuiltinFlags.MOB_SPAWN)) {
-            event.setSpawnCancelled(true);
-            return;
-        }
-
-        // 2) Blacklist par id : mob-spawn-list contient l'id du mob (ou un wildcard namespace).
+        if (isDenyingIn(zone, level, BuiltinFlags.MOB_SPAWN)) return true;
         if (entityKey != null) {
-            java.util.List<String> blacklist = guard.resolveListAt(level, pos, BuiltinFlags.MOB_SPAWN_LIST);
-            if (!blacklist.isEmpty() && matchesMobList(blacklist, entityKey)) {
-                event.setSpawnCancelled(true);
-                return;
-            }
+            java.util.List<String> blacklist = resolveListIn(zone, level, BuiltinFlags.MOB_SPAWN_LIST);
+            if (!blacklist.isEmpty() && matchesMobList(blacklist, entityKey)) return true;
         }
+        BooleanFlag typeFlag = typeFlagFor(mob);
+        return typeFlag != null && isDenyingIn(zone, level, typeFlag);
+    }
 
-        // 3) Flag par categorie (monster/animal/villager).
-        BooleanFlag typeFlag;
-        if (entity instanceof Monster) {
-            typeFlag = BuiltinFlags.MONSTER_SPAWN;
-        } else if (entity instanceof AbstractVillager) {
-            typeFlag = BuiltinFlags.VILLAGER_SPAWN;
-        } else if (entity instanceof Animal) {
-            typeFlag = BuiltinFlags.ANIMAL_SPAWN;
-        } else {
-            return;
-        }
+    /** Flag booleen pour une zone deja resolue (null = hors zone : flags de dimension). */
+    private boolean isDenyingIn(ProtectedZone zone, Level level, BooleanFlag flag) {
+        if (zone != null) return guard.isZoneDenying(zone, flag, level);
+        if (guard.isFrequencyDisabled(flag)) return false;
+        String dimKey = com.arcadia.arcadiaguard.util.DimensionUtils.keyOf(level);
+        return com.arcadia.arcadiaguard.flag.FlagValues.coerce(flag, dimFlags(level).get(flag.id()),
+                "dimension '" + dimKey + "'").map(v -> !v).orElse(false);
+    }
 
-        if (guard.isZoneDenying(level, pos, typeFlag)) {
-            event.setSpawnCancelled(true);
+    /** Meme semantique que GuardService.resolveListAt, sans re-resoudre la zone. */
+    @SuppressWarnings("unchecked")
+    private java.util.List<String> resolveListIn(ProtectedZone zone, Level level,
+            com.arcadia.arcadiaguard.api.flag.ListFlag flag) {
+        if (zone != null) {
+            if (!zone.enabled()) return java.util.List.of();
+            java.util.function.Function<String, java.util.Optional<ProtectedZone>> lookup = name ->
+                (java.util.Optional<ProtectedZone>) (java.util.Optional<?>) guard.zoneManager().get(level, name);
+            return com.arcadia.arcadiaguard.flag.FlagResolver.resolveOptional(zone, flag, lookup,
+                dim -> com.arcadia.arcadiaguard.ArcadiaGuard.dimFlagStore().flags(dim))
+                .orElse(java.util.List.of());
         }
+        Object raw = dimFlags(level).get(flag.id());
+        if (raw instanceof java.util.List<?> list) {
+            java.util.List<String> out = new java.util.ArrayList<>();
+            for (Object o : list) if (o instanceof String s) out.add(s);
+            return out;
+        }
+        return java.util.List.of();
+    }
+
+    private static java.util.Map<String, Object> dimFlags(Level level) {
+        var m = com.arcadia.arcadiaguard.ArcadiaGuard.dimFlagStore()
+            .flags(com.arcadia.arcadiaguard.util.DimensionUtils.keyOf(level));
+        return m == null ? java.util.Map.of() : m;
+    }
+
+    /**
+     * Flag de spawn par categorie : villageois, sinon MobCategory de l'EntityType,
+     * sinon repli (mobs moddes en MISC) : Enemy -> monster, Animal -> animal.
+     */
+    static BooleanFlag typeFlagFor(Mob mob) {
+        if (mob instanceof AbstractVillager) return BuiltinFlags.VILLAGER_SPAWN;
+        return categoryFlagFor(mob);
+    }
+
+    /** Categorie de l'EntityType, avec repli par interface pour les mobs moddes. */
+    static BooleanFlag categoryFlagFor(Entity entity) {
+        BooleanFlag f = categoryFlagFor(entity.getType().getCategory());
+        if (f != null) return f;
+        if (entity instanceof net.minecraft.world.entity.monster.Enemy) return BuiltinFlags.MONSTER_SPAWN;
+        if (entity instanceof Animal) return BuiltinFlags.ANIMAL_SPAWN;
+        return null;
+    }
+
+    /** MONSTER → monster-spawn ; categories animales/aquatiques → animal-spawn ; MISC → null. */
+    static BooleanFlag categoryFlagFor(net.minecraft.world.entity.MobCategory category) {
+        if (category == null) return null;
+        return switch (category) {
+            case MONSTER -> BuiltinFlags.MONSTER_SPAWN;
+            case CREATURE, AMBIENT, AXOLOTLS, WATER_CREATURE, WATER_AMBIENT, UNDERGROUND_WATER_CREATURE ->
+                BuiltinFlags.ANIMAL_SPAWN;
+            default -> null;
+        };
     }
 
     /**
@@ -296,11 +337,13 @@ public final class EntityEventHandler {
                 isMutantCreeperLike = true;
             }
         }
-        flag = explosionFlagFor(exploder,
-            exploder == null && "TNT".equals(explosion.getBlockInteraction().name()));
+        // TNT detectee par le type de l'entite source ; sans source → block-explosion.
+        flag = explosionFlagFor(exploder);
         if (isMutantCreeperLike) flag = BuiltinFlags.CREEPER_EXPLOSION;
-        lastDetonate = new DetonateMark(level, level.getGameTime(), explosion.center(),
-            explosion.radius() * 2.0 + 2.0, flag);
+        long now = level.getGameTime();
+        recentDetonates.removeIf(m -> m.gameTime() != now);
+        recentDetonates.add(new DetonateMark(level, now, explosion.center(),
+            explosion.radius() * 2.0 + 2.0, flag));
 
         // R2 + perf : pre-resoudre la zone a la position d'origine de l'explosion.
         // Si toute la bbox d'explosion est contenue dans cette zone, 1 seul check
@@ -311,7 +354,8 @@ public final class EntityEventHandler {
         var originZoneOpt = guard.zoneManager().findZoneContaining(level, originPos);
         if (originZoneOpt.isPresent()
                 && originZoneOpt.get() instanceof ProtectedZone originZone
-                && explosionBboxInsideZone(affected, affectedEntities, originZone)) {
+                && explosionBboxInsideZone(affected, affectedEntities, originZone)
+                && !otherZoneIntersects(level, originZone, affected, affectedEntities)) {
             // Fast-path : toute l'explosion est dans la meme zone, 1 seul check.
             if (guard.isZoneDenying(originZone, finalFlag, level)) {
                 affected.clear();
@@ -320,15 +364,37 @@ public final class EntityEventHandler {
             return;
         }
         // Slow-path : zones multiples ou explosion chevauchante.
-        affected.removeIf(pos -> guard.isZoneDenying(level, pos, finalFlag));
-        affectedEntities.removeIf(entity ->
-            guard.isZoneDenying(level, entity.blockPosition(), finalFlag));
+        // Un seul passage : decision mise en cache par zone (et hors zone), pas de re-resolution
+        // de flag par bloc. removeIf sur ArrayList est lineaire.
+        java.util.Map<ProtectedZone, Boolean> perZone = new java.util.IdentityHashMap<>();
+        Boolean[] outside = new Boolean[1];
+        java.util.function.Predicate<BlockPos> denied = pos -> {
+            var z = guard.zoneManager().findZoneContaining(level, pos);
+            if (z.isPresent() && z.get() instanceof ProtectedZone pz) {
+                return perZone.computeIfAbsent(pz, k -> guard.isZoneDenying(k, finalFlag, level));
+            }
+            if (outside[0] == null) outside[0] = guard.isZoneDenying(level, pos, finalFlag);
+            return outside[0];
+        };
+        affected.removeIf(denied);
+        affectedEntities.removeIf(entity -> denied.test(entity.blockPosition()));
+    }
+
+    /** Noms des ancetres (chaine parent) de la zone, pour ignorer sa propre hierarchie. */
+    private java.util.Set<String> ancestorNames(Level level, ProtectedZone zone) {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        String p = zone.parent();
+        while (p != null && names.add(p)) {
+            var parent = guard.zoneManager().get(level, p);
+            p = parent.isPresent() && parent.get() instanceof ProtectedZone pz ? pz.parent() : null;
+        }
+        return names;
     }
 
     /** Flag d'explosion selon l'entite source directe (creeper / TNT / autre). */
-    static BooleanFlag explosionFlagFor(Entity exploder, boolean tntInteraction) {
+    static BooleanFlag explosionFlagFor(Entity exploder) {
         if (exploder instanceof Creeper) return BuiltinFlags.CREEPER_EXPLOSION;
-        if (exploder instanceof PrimedTnt || exploder instanceof MinecartTNT || tntInteraction) {
+        if (exploder instanceof PrimedTnt || exploder instanceof MinecartTNT) {
             return BuiltinFlags.TNT_EXPLOSION;
         }
         return BuiltinFlags.BLOCK_EXPLOSION;
@@ -346,7 +412,7 @@ public final class EntityEventHandler {
                 return BuiltinFlags.CREEPER_EXPLOSION;
             }
         }
-        return explosionFlagFor(direct, false);
+        return explosionFlagFor(direct);
     }
 
     // ── Blocs tombants issus d'une explosion (Explosion Overhaul "flying blocks") ──────────
@@ -359,17 +425,24 @@ public final class EntityEventHandler {
     private record DetonateMark(Level level, long gameTime, net.minecraft.world.phys.Vec3 center,
                                 double range, BooleanFlag flag) {}
 
-    private DetonateMark lastDetonate;
+    // Toutes les explosions du tick courant (plusieurs explosions au meme tick ne s'ecrasent pas).
+    private final java.util.List<DetonateMark> recentDetonates = new java.util.ArrayList<>();
     private final java.util.Map<Entity, BooleanFlag> explosionFallingBlocks = new java.util.WeakHashMap<>();
 
     public void onFallingBlockJoin(EntityJoinLevelEvent event) {
         if (!(event.getEntity() instanceof net.minecraft.world.entity.item.FallingBlockEntity fbe)) return;
         Level level = event.getLevel();
         if (level.isClientSide()) return;
-        DetonateMark mark = lastDetonate;
-        if (mark == null || mark.level() != level || mark.gameTime() != level.getGameTime()) return;
-        if (fbe.position().distanceTo(mark.center()) > mark.range()) return;
-        explosionFallingBlocks.put(fbe, mark.flag());
+        if (recentDetonates.isEmpty()) return;
+        long now = level.getGameTime();
+        DetonateMark best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (DetonateMark mark : recentDetonates) {
+            if (mark.level() != level || mark.gameTime() != now) continue;
+            double d = fbe.position().distanceTo(mark.center());
+            if (d <= mark.range() && d < bestDist) { best = mark; bestDist = d; }
+        }
+        if (best != null) explosionFallingBlocks.put(fbe, best.flag());
     }
 
     public void onFallingBlockTick(EntityTickEvent.Pre event) {
@@ -385,6 +458,38 @@ public final class EntityEventHandler {
             explosionFallingBlocks.remove(entity);
             entity.discard();
         }
+    }
+
+    /**
+     * True si une autre zone (ex. sous-zone enfant) intersecte la bbox des blocs/entites affectes :
+     * le chemin rapide ne peut alors pas se contenter du check de la zone d'origine.
+     */
+    private boolean otherZoneIntersects(Level level, ProtectedZone originZone,
+            java.util.List<net.minecraft.core.BlockPos> affected, java.util.List<Entity> affectedEntities) {
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (var p : affected) {
+            minX = Math.min(minX, p.getX()); maxX = Math.max(maxX, p.getX());
+            minY = Math.min(minY, p.getY()); maxY = Math.max(maxY, p.getY());
+            minZ = Math.min(minZ, p.getZ()); maxZ = Math.max(maxZ, p.getZ());
+        }
+        for (var e : affectedEntities) {
+            var p = e.blockPosition();
+            minX = Math.min(minX, p.getX()); maxX = Math.max(maxX, p.getX());
+            minY = Math.min(minY, p.getY()); maxY = Math.max(maxY, p.getY());
+            minZ = Math.min(minZ, p.getZ()); maxZ = Math.max(maxZ, p.getZ());
+        }
+        // Les ancetres de la zone d'origine la contiennent forcement et leurs flags sont deja
+        // herites par la resolution de originZone : ils ne doivent pas bloquer le fast-path.
+        java.util.Set<String> ancestors = ancestorNames(level, originZone);
+        for (var z : guard.zoneManager().zones(level)) {
+            if (z == originZone || (z.name() != null && z.name().equals(originZone.name()))) continue;
+            if (z.name() != null && ancestors.contains(z.name())) continue;
+            if (z.maxX() >= minX && z.minX() <= maxX
+             && z.maxY() >= minY && z.minY() <= maxY
+             && z.maxZ() >= minZ && z.minZ() <= maxZ) return true;
+        }
+        return false;
     }
 
     /** Renvoie true si tous les blocs+entites affectes sont contenus dans la bbox de la zone. */
@@ -415,55 +520,26 @@ public final class EntityEventHandler {
         if (!(event.getLevel() instanceof Level level)) return;
         if (level.isClientSide()) return;
         if (!(event.getEntity() instanceof Mob mob)) return;
+        // Ne jamais supprimer un mob deja sauvegarde (apprivoise, nomme...) au chargement de chunk.
+        if (event.loadedFromDisk()) return;
+        // Entite qui change de dimension (portail) ou deja "possedee" : ne jamais la supprimer.
+        if (isProtectedFromSpawnRules(mob)) return;
         if (!com.arcadia.arcadiaguard.helper.FlagMixinHelper.hasAnyRuleInDim(level)) return;
         BlockPos pos = mob.blockPosition();
-        var entityKey = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
-
         // Mêmes vérifications que onMobSpawn (FinalizeSpawnEvent), pour rattraper les
         // entités spawnées via addFreshEntity() (ex. mod qui remplace un Zombie par un
         // Juggernaut pendant un orage) qui contournent FinalizeSpawnEvent.
-
-        // 0) Whitelist override : si mob-spawn-allowlist non vide, seuls les listés passent.
-        if (entityKey != null) {
-            java.util.List<String> allowlist = guard.resolveListAt(level, pos, BuiltinFlags.MOB_SPAWN_ALLOWLIST);
-            if (!allowlist.isEmpty()) {
-                if (!matchesMobList(allowlist, entityKey)) {
-                    event.setCanceled(true);
-                    mob.discard();
-                }
-                return;
-            }
-        }
-
-        if (guard.isZoneDenying(level, pos, BuiltinFlags.MOB_SPAWN)) {
-            event.setCanceled(true);
-            mob.discard();
-            return;
-        }
-
-        if (entityKey != null) {
-            java.util.List<String> blacklist = guard.resolveListAt(level, pos, BuiltinFlags.MOB_SPAWN_LIST);
-            if (!blacklist.isEmpty() && matchesMobList(blacklist, entityKey)) {
-                event.setCanceled(true);
-                mob.discard();
-                return;
-            }
-        }
-
-        BooleanFlag typeFlag;
-        if (mob instanceof Monster) {
-            typeFlag = BuiltinFlags.MONSTER_SPAWN;
-        } else if (mob instanceof AbstractVillager) {
-            typeFlag = BuiltinFlags.VILLAGER_SPAWN;
-        } else if (mob instanceof Animal) {
-            typeFlag = BuiltinFlags.ANIMAL_SPAWN;
-        } else {
-            return;
-        }
-        if (guard.isZoneDenying(level, pos, typeFlag)) {
+        if (isSpawnDenied(level, pos, mob)) {
             event.setCanceled(true);
             mob.discard();
         }
+    }
+
+    /** Apprivoisee, nommee, persistante ou avec passager : jamais traitee comme un spawn. */
+    static boolean isProtectedFromSpawnRules(Mob mob) {
+        if (mob instanceof net.minecraft.world.entity.TamableAnimal t && t.isTame()) return true;
+        if (mob instanceof net.minecraft.world.entity.OwnableEntity o && o.getOwnerUUID() != null) return true;
+        return mob.hasCustomName() || mob.isPersistenceRequired() || mob.isVehicle();
     }
 
     public void onAnimalJoinLevel(EntityJoinLevelEvent event) {
@@ -473,8 +549,7 @@ public final class EntityEventHandler {
         if (!(event.getEntity() instanceof Animal animal)) return;
         if (!com.arcadia.arcadiaguard.helper.FlagMixinHelper.hasAnyRuleInDim(level)) return;
         if (!isAnimalInvincibleAt(level, animal.blockPosition())) return;
-        animal.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 40, 255, false, false));
-        animal.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 40, 255, false, false));
+        applyInvincibleEffects(animal);
     }
 
     /**
@@ -492,8 +567,29 @@ public final class EntityEventHandler {
         if (!com.arcadia.arcadiaguard.helper.FlagMixinHelper.hasAnyRuleInDim(level)) return;
         if (!isAnimalInvincibleAt(level, animal.blockPosition())) return;
 
-        animal.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 40, 255, false, false));
-        animal.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 40, 255, false, false));
+        applyInvincibleEffects(animal);
+    }
+
+    /**
+     * Resistance + Regeneration (60 ticks) seulement si l'effet est absent ou va expirer :
+     * evite de recreer l'effet a chaque passage. Seuil 25 > periode de refresh (20) : pas de trou.
+     */
+    private static void applyInvincibleEffects(Animal animal) {
+        refreshEffect(animal, MobEffects.DAMAGE_RESISTANCE);
+        refreshEffect(animal, MobEffects.REGENERATION);
+    }
+
+    private static void refreshEffect(Animal animal,
+            net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect) {
+        MobEffectInstance cur = animal.getEffect(effect);
+        if (needsEffectRefresh(cur == null ? -1 : cur.getDuration(), cur != null && cur.getAmplifier() >= 255)) {
+            animal.addEffect(new MobEffectInstance(effect, 60, 255, false, false));
+        }
+    }
+
+    /** remaining < 0 = effet absent. */
+    static boolean needsEffectRefresh(int remaining, boolean fullAmplifier) {
+        return remaining < 0 || !fullAmplifier || remaining <= 25;
     }
 
     /**

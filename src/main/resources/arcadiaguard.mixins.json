@@ -4,6 +4,7 @@
   "compatibilityLevel": "JAVA_21",
   "refmap": "arcadiaguard.refmap.json",
   "minVersion": "0.8.5",
+  "plugin": "com.arcadia.arcadiaguard.mixinplugin.ArcadiaGuardMixinPlugin",
   "mixins": [
     "BasePressurePlateBlockMixin",
     "GrowingPlantHeadBlockMixin",
