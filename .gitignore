@@ -50,3 +50,7 @@ description.md
 
 # Patchnotes (locaux uniquement, publies via GitHub Releases)
 PATCHNOTES-*.md
+curseforge/
+docs/flag-known-behaviors.md
+liste_mods.txt
+test-report-*.html
