@@ -60,3 +60,7 @@ docs/ArcadiaGuard-Guide-Utilisateur-1.21.1.pdf
 
 # Port workspace
 _temp/
+curseforge/
+docs/flag-known-behaviors.md
+liste_mods.txt
+test-report-*.html
