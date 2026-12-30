@@ -58,3 +58,6 @@ PATCHNOTES-*.md
 docs/ArcadiaGuard-Guide-Utilisateur-1.21.1.docx
 docs/ArcadiaGuard-Guide-Utilisateur-1.21.1.pdf
 _temp/
+curseforge/
+docs/flag-known-behaviors.md
+liste_mods.txt
